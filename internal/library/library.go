@@ -4,9 +4,9 @@
 // every call.
 //
 // It answers "is this version present?", which is stricter than
-// fsutil.ComputeSync's "would sync copy this?": once any allowed-extension
-// file with the same variant key exists, sync skips the whole variant,
-// even if some of its tracks are missing. Here those are reported missing.
+// fsutil.ComputeSync's "would sync copy this?": sync lets any unselected
+// allowed-extension file with the same variant key stand in for a whole
+// variant, even a single track. Here the other tracks are reported missing.
 package library
 
 import (
@@ -133,8 +133,9 @@ type UntrackedPage struct {
 // Summaries reports on every mapping.
 func Summaries(mappings []config.Mapping) []Summary {
 	out := make([]Summary, 0, len(mappings))
+	listings := folders.listAll(mappings)
 	for _, m := range mappings {
-		s := scan(m)
+		s := scan(m, listings)
 		sum := Summary{
 			ID:             m.ID,
 			Name:           m.Name,
@@ -175,8 +176,9 @@ func Games(mappings []config.Mapping, q Query) (GamesPage, error) {
 	}
 
 	page := GamesPage{Games: []Game{}, Warnings: []string{}}
+	listings := folders.listAll(selected)
 	for _, m := range selected {
-		s := scan(m)
+		s := scan(m, listings)
 		page.Warnings = append(page.Warnings, prefixed(m, s.warnings)...)
 		for _, g := range s.games {
 			variants := g.match(q)
@@ -209,8 +211,9 @@ func Untracked(mappings []config.Mapping, mapping string, limit, offset int) (Un
 		return UntrackedPage{}, err
 	}
 	page := UntrackedPage{Files: []UntrackedFile{}, Warnings: []string{}}
+	listings := folders.listAll(selected)
 	for _, m := range selected {
-		s := scan(m)
+		s := scan(m, listings)
 		page.Warnings = append(page.Warnings, prefixed(m, s.warnings)...)
 		for _, f := range s.untracked {
 			if page.Total >= offset && len(page.Files) < limit {
@@ -326,13 +329,13 @@ type scanResult struct {
 	warnings  []string
 }
 
-// scan reads a mapping's directories and matches source files to
+// scan takes a mapping's folder listings and matches source files to
 // destination files. Unreadable and empty folders become warnings: an
 // unmounted drive usually looks like an empty folder.
-func scan(m config.Mapping) scanResult {
+func scan(m config.Mapping, listings map[string]listing) scanResult {
 	res := scanResult{warnings: []string{}}
 
-	dest := res.list("destination", m.DestPath)
+	dest := res.files("destination", m.DestPath, listings)
 	res.destCount = len(dest)
 	inDest := make(map[string]bool, len(dest))
 	for _, f := range dest {
@@ -345,7 +348,7 @@ func scan(m config.Mapping) scanResult {
 	byKey := map[string][]string{}
 	var names []string
 	for _, dir := range orderedSources(m) {
-		for _, f := range res.list("source", dir) {
+		for _, f := range res.files("source", dir, listings) {
 			if _, dup := owner[f]; dup {
 				continue
 			}
@@ -392,10 +395,10 @@ func scan(m config.Mapping) scanResult {
 	return res
 }
 
-// list returns a folder's files, leaving out hidden ones (.DS_Store,
+// files returns a folder's files, leaving out hidden ones (.DS_Store,
 // sync's own temp files) and noting anything suspicious as a warning.
-func (r *scanResult) list(kind, dir string) []string {
-	files, err := fsutil.ListFiles(dir)
+func (r *scanResult) files(kind, dir string, listings map[string]listing) []string {
+	files, err := listings[dir].files, listings[dir].err
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		r.warnings = append(r.warnings, kind+" folder does not exist: "+dir)
@@ -404,7 +407,7 @@ func (r *scanResult) list(kind, dir string) []string {
 		r.warnings = append(r.warnings, "cannot read "+kind+" folder: "+err.Error())
 		return nil
 	}
-	out := files[:0]
+	out := make([]string, 0, len(files)) // listings are shared, so don't filter in place
 	for _, f := range files {
 		if !strings.HasPrefix(f, ".") {
 			out = append(out, f)
