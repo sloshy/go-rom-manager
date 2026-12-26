@@ -13,6 +13,7 @@ export interface MappingEditorProps {
 
 export const MappingEditor: Component<MappingEditorProps> = (props) => {
   const [syncing, setSyncing] = createSignal(false)
+  const [syncError, setSyncError] = createSignal<string | null>(null)
   const [contextMenu, setContextMenu] = createSignal<{
     filename: string
     x: number
@@ -32,8 +33,11 @@ export const MappingEditor: Component<MappingEditorProps> = (props) => {
 
   const onSync = async () => {
     setSyncing(true)
+    setSyncError(null)
     try {
       await editor.sync()
+    } catch (e) {
+      setSyncError((e as Error).message)
     } finally {
       setSyncing(false)
     }
@@ -60,6 +64,9 @@ export const MappingEditor: Component<MappingEditorProps> = (props) => {
       </div>
       <Show when={editor.state.error}>
         <div class="text-danger">! {editor.state.error}</div>
+      </Show>
+      <Show when={syncError()}>
+        <div class="text-danger">! Sync failed: {syncError()}</div>
       </Show>
 
       <div class="tui-grid-2" style={{ flex: 1, 'min-height': 0, overflow: 'hidden' }}>

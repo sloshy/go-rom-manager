@@ -190,12 +190,28 @@ The same queries are available to AI agents as MCP tools at `/mcp`
 claude mcp add --transport http rom-manager http://your-server:8080/mcp
 ```
 
-If a reverse proxy on the same machine forwards to `localhost`, have it
-send `Host: localhost` for `/mcp`. Otherwise the endpoint answers 403, as
-protection against DNS rebinding.
+### Security and reverse proxies
 
 The server has no authentication, and other API routes can edit mappings
-and sync files, so keep it on a network you trust.
+and sync files, so keep it on a network you trust. Ordinary cross-site
+requests from other web pages can't make changes, but this does not
+protect against DNS rebinding attacks.
+
+A reverse proxy must pass on the original `Host` header, or the web UI's
+own changes may be blocked. The exception is `/mcp` when the proxy runs on
+the same machine and forwards to `localhost`: it needs `Host: localhost`,
+or it answers 403. For nginx:
+
+```nginx
+location / {
+    proxy_pass http://localhost:8080;
+    proxy_set_header Host $http_host;
+}
+location /mcp {
+    proxy_pass http://localhost:8080;
+    proxy_set_header Host localhost;
+}
+```
 
 ## Tests
 

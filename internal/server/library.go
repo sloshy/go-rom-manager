@@ -164,10 +164,8 @@ func (s *Server) mcpHandler() http.Handler {
 		return nil, page, err
 	})
 
-	handler := mcp.NewStreamableHTTPHandler(
+	return mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
 	)
-	// Stops other websites from calling the endpoint through a browser.
-	return http.NewCrossOriginProtection().Handler(handler)
 }

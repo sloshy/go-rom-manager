@@ -862,3 +862,91 @@ func TestSPAFallback(t *testing.T) {
 		t.Errorf("SPA fallback status=%d, want 200", resp.StatusCode)
 	}
 }
+
+func TestCrossOriginWritesAreBlocked(t *testing.T) {
+	ts, srcRoot, dstRoot, store := setupTestServer(t)
+	body, _ := json.Marshal(map[string]string{
+		"name": "Console A", "sourcePath": filepath.Join(srcRoot, "console-a"), "destPath": dstRoot,
+	})
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+		want    int
+	}{
+		{"other site", map[string]string{"Origin": "https://example.com", "Content-Type": "text/plain"}, http.StatusForbidden},
+		{"other site by fetch metadata", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		{"opaque origin", map[string]string{"Origin": "null"}, http.StatusForbidden},
+		{"own page", map[string]string{"Origin": ts.URL}, http.StatusCreated},
+		{"non-browser client", nil, http.StatusCreated},
+	} {
+		before := len(store.All())
+		req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/mappings", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range tc.headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+			t.Errorf("%s: body is not JSON: %v", tc.name, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: status = %d, want %d", tc.name, resp.StatusCode, tc.want)
+		}
+		if created := len(store.All()) > before; created != (tc.want == http.StatusCreated) {
+			t.Errorf("%s: created = %v", tc.name, created)
+		}
+	}
+}
+
+// Every route that changes something must refuse other websites.
+func TestCrossOriginBlockedOnEveryWriteRoute(t *testing.T) {
+	ts, srcRoot, dstRoot, store := setupTestServer(t)
+	kept := filepath.Join(dstRoot, "Example Game 1 (USA).zip")
+	if err := os.WriteFile(kept, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := store.Add(config.Mapping{
+		Name: "Console A", SourcePaths: []string{filepath.Join(srcRoot, "console-a")}, DestPath: dstRoot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/mappings/" + m.ID
+	for _, route := range [][2]string{
+		{http.MethodPost, "/api/mappings"},
+		{http.MethodPut, "/api/settings"},
+		{http.MethodPut, base},
+		{http.MethodPut, base + "/preferences"},
+		{http.MethodPut, base + "/low-priority-tags"},
+		{http.MethodPost, base + "/sync"}, // an empty selection would delete the file
+		{http.MethodDelete, base},
+		{http.MethodPost, "/mcp"},
+	} {
+		req, err := http.NewRequest(route[0], ts.URL+route[1], bytes.NewReader([]byte(`{"intended":[]}`)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", "https://example.com")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("%s %s = %d, want 403", route[0], route[1], resp.StatusCode)
+		}
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("destination file was touched: %v", err)
+	}
+	if got, ok := store.Get(m.ID); !ok || got.Name != "Console A" {
+		t.Errorf("mapping was changed: %+v (exists: %v)", got, ok)
+	}
+}

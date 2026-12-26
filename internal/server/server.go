@@ -50,7 +50,22 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/mcp", s.mcpHandler())
 
 	mux.Handle("/", spaFileServer(s.dist))
-	return mux
+	return rejectCrossOrigin(mux)
+}
+
+// rejectCrossOrigin blocks state-changing requests that a browser sends
+// on behalf of another website. The server has no login, so without this
+// any page open on the owner's network could edit mappings or run a sync.
+// Non-browser clients send neither Origin nor Sec-Fetch-Site and pass.
+// This does not stop DNS rebinding, where the other site's hostname is
+// made to resolve to this server and the request looks same-origin.
+func rejectCrossOrigin(next http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusForbidden,
+			"cross-origin request blocked; if you use a reverse proxy, see the README for the Host header it should send")
+	}))
+	return protection.Handler(next)
 }
 
 // spaFileServer serves files from distFS, falling back to index.html so

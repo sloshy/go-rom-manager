@@ -28,7 +28,12 @@ export const Home: Component = () => {
           mappings={mappingsState.list() ?? []}
           onOpen={(id) => navigate(`/mapping/${id}`)}
           onDelete={async (id) => {
-            await mappingsState.remove(id)
+            setError(null)
+            try {
+              await mappingsState.remove(id)
+            } catch (e) {
+              setError((e as Error).message)
+            }
           }}
         />
         <div>

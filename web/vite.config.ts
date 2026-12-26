@@ -10,7 +10,9 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': 'http://localhost:8080',
+      // Keep the browser's Host header (the string shorthand rewrites it),
+      // or the server's cross-origin check can reject the page's writes.
+      '/api': { target: 'http://localhost:8080', changeOrigin: false },
     },
   },
 })
