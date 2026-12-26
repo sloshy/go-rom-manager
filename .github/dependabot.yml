@@ -1,0 +1,41 @@
+version: 2
+updates:
+  # No third-party Go modules yet; this picks them up if any are added.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Solid 2.x needs a stable vite-plugin-solid that supports it; these
+      # move together, so upgrade them by hand.
+      - dependency-name: solid-js
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@solidjs/router"
+        update-types: ["version-update:semver-major"]
+      # vite-plugin-solid 2.x only accepts jest-dom up to 7.x.
+      - dependency-name: "@testing-library/jest-dom"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]

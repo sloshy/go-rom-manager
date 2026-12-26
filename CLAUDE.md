@@ -22,7 +22,7 @@ cd web && npm run dev              # vite dev server on 5173, proxies /api → :
 
 For frontend-only iteration: run `./rom-manager --source ... --dest ...` on `:8080`, then `npm run dev` in `web/` — vite proxies `/api` to the Go server, so you get HMR for the SPA without rebuilding the binary.
 
-CI matrix is Go 1.26 / Node 24 (see `.github/workflows/test.yml`); `go.mod` declares `go 1.26.2`.
+CI matrix is Go 1.27 / Node 26 (see `.github/workflows/test.yml`); `go.mod` declares `go 1.27.0`.
 
 ## Running
 
