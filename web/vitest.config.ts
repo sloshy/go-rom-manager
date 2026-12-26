@@ -7,6 +7,6 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    deps: { optimizer: { web: { include: ['solid-js'] } } },
+    deps: { optimizer: { client: { include: ['solid-js'] } } },
   },
 })
