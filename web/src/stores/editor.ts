@@ -377,7 +377,6 @@ const detailDerived = createMemo(() => {
       sourceSet: new Set<string>(),
       sourceVariants: new Set<string>(),
       destSet: new Set<string>(),
-      haveAltVariants: new Set<string>(),
       sourceToAltDest: new Map<string, string[]>(),
       destToSource: new Map<string, string>(),
       activeFileSet: new Set<string>(),
@@ -408,12 +407,10 @@ const detailDerived = createMemo(() => {
     sourceByVariant.set(key, arr)
   }
 
-  const haveAltVariants = new Set<string>()
   const destByAltVariant = new Map<string, string[]>()
   for (const d of detail.destFiles) {
     if (!isAllowedExt(d, allowedExts)) continue
     const key = variantKey(d)
-    haveAltVariants.add(key)
     const arr = destByAltVariant.get(key) ?? []
     arr.push(d)
     destByAltVariant.set(key, arr)
@@ -447,7 +444,6 @@ const detailDerived = createMemo(() => {
     sourceSet,
     sourceVariants,
     destSet,
-    haveAltVariants,
     sourceToAltDest,
     destToSource,
     activeFileSet,
@@ -479,16 +475,28 @@ function sourceDirFor(destName: string): string | undefined {
 }
 
 /**
+ * Dest files that stand in for a selected source file missing from dest
+ * by exact name. A dest file that is itself selected represents only
+ * itself, so the missing tracks of a partly copied set still count as
+ * pending copies. Zips are the exception: extracting one would overwrite
+ * the files already representing it. Mirrors the backend's ComputeSync.
+ */
+function standInsFor(src: string): string[] {
+  const alts = detailDerived().sourceToAltDest.get(src) ?? []
+  if (/\.zip$/i.test(src)) return alts
+  return alts.filter((d) => state.selected[d] === undefined)
+}
+
+/**
  * Group view of what the destination will contain after sync. For each
  * intended source file, project to its effective dest filename(s): all
  * existing alt-ext matches on disk if any, otherwise the source name.
  */
 const destProjectionGroups = createMemo<GameGroup[]>(() => {
-  const { sourceToAltDest } = detailDerived()
   const projected: string[] = []
   for (const src of intendedFiles()) {
-    const alts = sourceToAltDest.get(src)
-    if (alts && alts.length > 0) projected.push(...alts)
+    const alts = standInsFor(src)
+    if (alts.length > 0) projected.push(...alts)
     else projected.push(src)
   }
   return groupFiles(projected, state.manualGroups)
@@ -530,11 +538,11 @@ const extraFiles = createMemo<string[]>(() => {
 })
 
 const pendingDiff = createMemo<{ toCopy: number; toDelete: number }>(() => {
-  const { destSet, haveAltVariants } = detailDerived()
+  const { destSet } = detailDerived()
   let toCopy = 0
   for (const f of Object.keys(state.selected)) {
     if (destSet.has(f)) continue
-    if (haveAltVariants.has(variantKey(f))) continue
+    if (standInsFor(f).length > 0) continue
     toCopy++
   }
   return { toCopy, toDelete: filesToRemove().length }

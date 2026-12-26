@@ -51,7 +51,10 @@ type SyncPlan struct {
 // keeps multi-file games together: a `.zip` source and the `.cue`
 // + `(Track N).bin` files extracted from it all share one variant key
 // (the prefix + non-track tags), so the .bin files trace back to the
-// .zip on the next sync. Pass nil for the original strict-name behavior.
+// .zip on the next sync. The exception is a dest file that is itself in
+// intended: it satisfies only its own entry, so the missing tracks of a
+// partly copied set are still copied. (It still stands in for a .zip,
+// whose extraction would overwrite it.) Pass nil for the original strict-name behavior.
 //
 // All file names are basenames (no path separators); destDir is read via
 // ListFiles.
@@ -76,10 +79,21 @@ func ComputeSync(intended []SourceFile, sourceFiles []string, destDir string, al
 	for _, f := range dest {
 		haveSet[f] = struct{}{}
 	}
+	// A dest file that is itself intended represents only itself. Letting
+	// it stand in for the rest of its variant would mean a lone .cue hides
+	// that the tracks beside it were never copied. Zips are the exception
+	// (haveAnyVariants): they may be extracted, which would overwrite the
+	// very files that already represent them.
 	haveAltVariants := make(map[string]struct{}, len(dest))
+	haveAnyVariants := make(map[string]struct{}, len(dest))
 	for _, f := range dest {
-		if ExtAllowed(f, allowedExts) {
-			haveAltVariants[games.VariantKey(f)] = struct{}{}
+		if !ExtAllowed(f, allowedExts) {
+			continue
+		}
+		key := games.VariantKey(f)
+		haveAnyVariants[key] = struct{}{}
+		if _, want := wantSet[f]; !want {
+			haveAltVariants[key] = struct{}{}
 		}
 	}
 	sourceSet := make(map[string]struct{}, len(sourceFiles))
@@ -101,7 +115,11 @@ func ComputeSync(intended []SourceFile, sourceFiles []string, destDir string, al
 		if _, ok := haveSet[f.Name]; ok {
 			continue
 		}
-		if _, ok := haveAltVariants[games.VariantKey(f.Name)]; ok {
+		standIns := haveAltVariants
+		if strings.EqualFold(filepath.Ext(f.Name), ".zip") {
+			standIns = haveAnyVariants
+		}
+		if _, ok := standIns[games.VariantKey(f.Name)]; ok {
 			continue
 		}
 		plan.ToCopy = append(plan.ToCopy, f)

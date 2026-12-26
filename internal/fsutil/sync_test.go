@@ -294,6 +294,68 @@ func TestComputeSync_AltExtVariantKeyDeleteOnDeselect(t *testing.T) {
 	}
 }
 
+func TestComputeSync_IntendedFileDoesNotStandInForOthers(t *testing.T) {
+	// The source holds the loose track set and only the cue made it to
+	// dest. The cue has an allowed extension and shares the bins'
+	// VariantKey, but it is intended in its own right, so the bins must
+	// still be copied.
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "Game.cue"), "cue")
+	files := []string{"Game.cue", "Game (Track 1).bin", "Game (Track 2).bin"}
+
+	plan, err := ComputeSync(intend("", files...), files, dir, []string{".bin", ".cue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := copyNames(plan)
+	sort.Strings(got)
+	if len(got) != 2 || got[0] != "Game (Track 1).bin" || got[1] != "Game (Track 2).bin" {
+		t.Errorf("ToCopy=%v, want both tracks", got)
+	}
+	if len(plan.ToDelete) != 0 {
+		t.Errorf("ToDelete=%v, want empty", plan.ToDelete)
+	}
+}
+
+func TestComputeSync_ExtractedFilesStandInEvenWhenAlsoInSource(t *testing.T) {
+	// The source has both the zip and the loose files, and the user chose
+	// the zip. The extracted files in dest are not intended themselves, so
+	// they still represent the zip: no re-extraction and no deletion.
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "Game.cue"), "cue")
+	writeFile(t, filepath.Join(dir, "Game (Track 1).bin"), "b1")
+
+	plan, err := ComputeSync(
+		intend("", "Game.zip"),
+		[]string{"Game.zip", "Game.cue", "Game (Track 1).bin"},
+		dir,
+		[]string{".bin", ".cue"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.ToCopy) != 0 || len(plan.ToDelete) != 0 {
+		t.Errorf("expected no-op, got ToCopy=%v ToDelete=%v", copyNames(plan), plan.ToDelete)
+	}
+}
+
+func TestComputeSync_ZipNotExtractedOverIntendedLooseFiles(t *testing.T) {
+	// Zip and loose files are both intended and the loose files are in
+	// dest. Copying the zip could extract over them on every sync.
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "Game.cue"), "cue")
+	writeFile(t, filepath.Join(dir, "Game (Track 1).bin"), "b1")
+	files := []string{"Game.ZIP", "Game.cue", "Game (Track 1).bin"}
+
+	plan, err := ComputeSync(intend("", files...), files, dir, []string{".bin", ".cue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.ToCopy) != 0 || len(plan.ToDelete) != 0 {
+		t.Errorf("expected no-op, got ToCopy=%v ToDelete=%v", copyNames(plan), plan.ToDelete)
+	}
+}
+
 func TestComputeSync_DifferentDiscsRemainDistinct(t *testing.T) {
 	// (Disc N) is NOT a variant-part marker — it must keep different
 	// discs as separate variants. Intent is Disc 1 only; Disc 2 files

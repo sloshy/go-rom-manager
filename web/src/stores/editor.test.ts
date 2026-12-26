@@ -407,6 +407,41 @@ describe('editor', () => {
     expect(editor.isFileSelected('Game.zip')).toBe(false)
   })
 
+  it('a selected cue does not stand in for its missing tracks', async () => {
+    nextLoad = {
+      sourceFiles: ['Game.cue', 'Game (Track 1).bin', 'Game (Track 2).bin'],
+      destFiles: ['Game.cue'],
+      allowedExtensions: ['.bin', '.cue'],
+    }
+    await editor.load('x')
+    expect(editor.intendedFiles()).toEqual(['Game.cue'])
+
+    editor.toggleFile('Game (Track 1).bin')
+    editor.toggleFile('Game (Track 2).bin')
+    expect(editor.pendingDiff()).toEqual({ toCopy: 2, toDelete: 0 })
+    expect(
+      editor
+        .destProjectionGroups()
+        .flatMap((g) => g.files)
+        .sort(),
+    ).toEqual(['Game (Track 1).bin', 'Game (Track 2).bin', 'Game.cue'])
+  })
+
+  it.each([
+    { select: ['Game.zip'], deselect: ['Game.cue', 'Game (Track 1).bin'] },
+    { select: ['Game.zip'], deselect: [] },
+  ])('files in dest stand in for a zip (deselecting $deselect)', async ({ select, deselect }) => {
+    nextLoad = {
+      sourceFiles: ['Game.zip', 'Game.cue', 'Game (Track 1).bin'],
+      destFiles: ['Game.cue', 'Game (Track 1).bin'],
+      allowedExtensions: ['.bin', '.cue'],
+    }
+    await editor.load('x')
+    for (const f of [...select, ...deselect]) editor.toggleFile(f)
+    expect(editor.isFileSelected('Game.zip')).toBe(true)
+    expect(editor.pendingDiff()).toEqual({ toCopy: 0, toDelete: 0 })
+  })
+
   it('selectAllGroups picks the best variant per group atomically', async () => {
     nextLoad = {
       sourceFiles: [
