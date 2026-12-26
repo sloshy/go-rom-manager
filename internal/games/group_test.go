@@ -62,3 +62,12 @@ func TestGroupFiles_SortedCaseInsensitive(t *testing.T) {
 		t.Errorf("expected case-insensitive sort, got %v", []string{got[0].Prefix, got[1].Prefix, got[2].Prefix})
 	}
 }
+
+func TestGroupFilesOrderIsStable(t *testing.T) {
+	for range 50 {
+		got := GroupFiles([]string{"Game a.zip", "GAME A.zip"}, nil)
+		if got[0].Prefix != "GAME A" || got[1].Prefix != "Game a" {
+			t.Fatalf("order = %q, %q; want a fixed order", got[0].Prefix, got[1].Prefix)
+		}
+	}
+}

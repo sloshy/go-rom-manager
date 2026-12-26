@@ -43,6 +43,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/mappings/{id}/preferences", s.handleUpdateMappingPreferences)
 	mux.HandleFunc("PUT /api/mappings/{id}/low-priority-tags", s.handleUpdateMappingLowPriorityTags)
 	mux.HandleFunc("POST /api/mappings/{id}/sync", s.handleSync)
+	mux.HandleFunc("GET /api/library", s.handleLibrarySummary)
+	mux.HandleFunc("GET /api/library/games", s.handleLibraryGames)
+	mux.HandleFunc("GET /api/library/untracked", s.handleLibraryUntracked)
+
+	mux.Handle("/mcp", s.mcpHandler())
 
 	mux.Handle("/", spaFileServer(s.dist))
 	return mux
@@ -53,9 +58,13 @@ func (s *Server) Handler() http.Handler {
 func spaFileServer(distFS fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(distFS))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			http.NotFound(w, r)
-			return
+		// MCP clients probe /.well-known/ for OAuth metadata, so a 200
+		// with the SPA shell there would be misleading.
+		for _, prefix := range []string{"/api/", "/mcp/", "/.well-known/"} {
+			if strings.HasPrefix(r.URL.Path, prefix) {
+				http.NotFound(w, r)
+				return
+			}
 		}
 		clean := path.Clean(r.URL.Path)
 		if clean == "/" {

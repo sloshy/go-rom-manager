@@ -34,7 +34,11 @@ func GroupFiles(files []string, manualGroups map[string]string) []Group {
 		out = append(out, Group{Prefix: prefix, Files: fs})
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return foldLess(out[i].Prefix, out[j].Prefix)
+		a, b := out[i].Prefix, out[j].Prefix
+		if foldLess(a, b) || foldLess(b, a) {
+			return foldLess(a, b)
+		}
+		return a < b // titles differing only in case still need a fixed order
 	})
 	return out
 }

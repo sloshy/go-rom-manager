@@ -20,6 +20,17 @@ var tagRegexp = regexp.MustCompile(`\(([^)]*)\)`)
 // variants. Mirror of `VARIANT_PART_TAG` in `web/src/lib/games.ts`.
 var variantPartTag = regexp.MustCompile(`(?i)^(?:Track\s+\d+|Side\s+[A-Z])$`)
 
+var variantPartGroup = regexp.MustCompile(`(?i)\s*\((?:Track\s+\d+|Side\s+[A-Z])\)`)
+
+// SplitPart removes multi-file part markers (Track N, Side X) from a
+// filename's stem and reports whether there were any. Unlike VariantKey
+// it keeps all other text, such as [b1], so different dumps stay distinct.
+func SplitPart(filename string) (stem string, isPart bool) {
+	full := strings.TrimSuffix(filename, filepath.Ext(filename))
+	stem = variantPartGroup.ReplaceAllString(full, "")
+	return stem, stem != full
+}
+
 // Parsed describes a filename split into its game prefix and the list of
 // tags found in parentheses, in order of appearance.
 type Parsed struct {
@@ -62,6 +73,16 @@ func ParseName(filename string) Parsed {
 // changing what counts as a variant-part tag.
 func VariantKey(filename string) string {
 	p := ParseName(filename)
+	keep := p.VariantTags()
+	if len(keep) == 0 {
+		return p.Prefix
+	}
+	return p.Prefix + " (" + strings.Join(keep, ") (") + ")"
+}
+
+// VariantTags returns the tags that identify which variant a file is,
+// dropping multi-file part markers (Track N, Side X).
+func (p Parsed) VariantTags() []string {
 	keep := make([]string, 0, len(p.Tags))
 	for _, t := range p.Tags {
 		if variantPartTag.MatchString(t) {
@@ -69,10 +90,7 @@ func VariantKey(filename string) string {
 		}
 		keep = append(keep, t)
 	}
-	if len(keep) == 0 {
-		return p.Prefix
-	}
-	return p.Prefix + " (" + strings.Join(keep, ") (") + ")"
+	return keep
 }
 
 // HasTag reports whether the parsed name carries the given tag

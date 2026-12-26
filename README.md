@@ -154,6 +154,49 @@ level (any-or-none) or within each group (filtering individual variants
 — in which case the auto-select also picks the best of the surviving
 ones).
 
+## Querying the library (REST and MCP)
+
+A running instance can tell you what is synced, and in which versions.
+These endpoints are read-only and match by filename, including files
+converted to one of the mapping's allowed extensions.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/library` | Every mapping, with counts of source games, synced games and untracked files |
+| `GET /api/library/games` | Games with their variants, tags, source files and destination files |
+| `GET /api/library/untracked` | Destination files that match nothing in the sources |
+
+`games` accepts `mapping` (ID or name), `search`, `tag` (e.g. `USA`),
+`status`, `limit` (up to 500) and `offset`. `untracked` accepts
+`mapping`, `limit` and `offset`. When `nextOffset` is present, pass it as
+`offset` to get the next page.
+
+- `status=synced` (default): versions fully or partly in the destination
+- `status=partial`: versions with some files missing, such as a track
+- `status=not_synced`: games with no version in the destination
+- `status=all`: everything
+
+Check `warnings` in the response: a missing or empty folder, such as an
+unmounted drive, makes files look unsynced or untracked when they aren't.
+
+```bash
+curl 'http://localhost:8080/api/library/games?mapping=SNES&tag=Japan'
+```
+
+The same queries are available to AI agents as MCP tools at `/mcp`
+(streamable HTTP). For example, in Claude Code:
+
+```bash
+claude mcp add --transport http rom-manager http://your-server:8080/mcp
+```
+
+If a reverse proxy on the same machine forwards to `localhost`, have it
+send `Host: localhost` for `/mcp`. Otherwise the endpoint answers 403, as
+protection against DNS rebinding.
+
+The server has no authentication, and other API routes can edit mappings
+and sync files, so keep it on a network you trust.
+
 ## Tests
 
 ```bash
@@ -175,7 +218,8 @@ cd web && npm test            # frontend
 │   ├── games/             # pure game-name parsing / grouping / autoselect
 │   ├── fsutil/            # browse, sync diff/execute, root containment
 │   ├── config/            # CLI args + persistent mappings store
-│   └── server/            # HTTP handlers + SPA fallback
+│   ├── library/           # read-only queries over what is synced
+│   └── server/            # HTTP handlers, MCP endpoint, SPA fallback
 └── web/
     ├── src/
     │   ├── api/           # fetch wrappers around the Go API

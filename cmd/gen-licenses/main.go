@@ -165,33 +165,37 @@ func readGoRuntimeLicense() string {
 	return text
 }
 
-// collectGoModules walks `go list -m -json all` and produces an entry per
-// external module (the main module is excluded — it's handled by
-// projectEntry). License text is read from each module's on-disk Dir.
+// collectGoModules produces an entry per external module that provides at
+// least one package linked into the binary (the main module is excluded —
+// it's handled by projectEntry). Walking package deps rather than
+// `go list -m all` keeps out modules that are only in the graph for some
+// dependency's tests. License text is read from each module's on-disk Dir.
 func collectGoModules(repoRoot string) ([]entry, error) {
-	cmd := exec.Command("go", "list", "-m", "-json", "all")
+	cmd := exec.Command("go", "list", "-deps", "-json=Module", ".")
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w", err)
 	}
 	type goMod struct {
-		Path     string
-		Version  string
-		Main     bool
-		Dir      string
-		Indirect bool
+		Path    string
+		Version string
+		Main    bool
+		Dir     string
 	}
+	seen := map[string]bool{}
 	dec := json.NewDecoder(strings.NewReader(string(out)))
 	var entries []entry
 	for dec.More() {
-		var m goMod
-		if err := dec.Decode(&m); err != nil {
+		var pkg struct{ Module *goMod }
+		if err := dec.Decode(&pkg); err != nil {
 			return nil, err
 		}
-		if m.Main || m.Path == "" || m.Dir == "" {
+		m := pkg.Module
+		if m == nil || m.Main || m.Dir == "" || seen[m.Path] {
 			continue
 		}
+		seen[m.Path] = true
 		text, err := readLicenseAtPath(m.Dir)
 		if err != nil {
 			text = fmt.Sprintf("License file was not located in %s.", m.Dir)

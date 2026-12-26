@@ -14,7 +14,7 @@ RUN npm run build
 # binary that runs on the distroless base.
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS backend
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /web/dist ./web/dist

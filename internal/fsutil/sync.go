@@ -78,7 +78,7 @@ func ComputeSync(intended []SourceFile, sourceFiles []string, destDir string, al
 	}
 	haveAltVariants := make(map[string]struct{}, len(dest))
 	for _, f := range dest {
-		if extAllowed(f, allowedExts) {
+		if ExtAllowed(f, allowedExts) {
 			haveAltVariants[games.VariantKey(f)] = struct{}{}
 		}
 	}
@@ -110,7 +110,7 @@ func ComputeSync(intended []SourceFile, sourceFiles []string, destDir string, al
 		if _, want := wantSet[f]; want {
 			continue
 		}
-		if extAllowed(f, allowedExts) {
+		if ExtAllowed(f, allowedExts) {
 			if _, want := wantVariants[games.VariantKey(f)]; want {
 				continue
 			}
@@ -118,7 +118,7 @@ func ComputeSync(intended []SourceFile, sourceFiles []string, destDir string, al
 		managed := false
 		if _, ok := sourceSet[f]; ok {
 			managed = true
-		} else if extAllowed(f, allowedExts) {
+		} else if ExtAllowed(f, allowedExts) {
 			if _, ok := sourceVariants[games.VariantKey(f)]; ok {
 				managed = true
 			}
@@ -131,11 +131,11 @@ func ComputeSync(intended []SourceFile, sourceFiles []string, destDir string, al
 	return plan, nil
 }
 
-// extAllowed reports whether the file's extension appears in the allowed
+// ExtAllowed reports whether the file's extension appears in the allowed
 // list. The allowed list is expected to be normalized to lowercase with a
 // leading dot (e.g. ".rvz"); the file's extension is lowercased before
 // comparison so case differences on disk are tolerated.
-func extAllowed(name string, allowed []string) bool {
+func ExtAllowed(name string, allowed []string) bool {
 	if len(allowed) == 0 {
 		return false
 	}
