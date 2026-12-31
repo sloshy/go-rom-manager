@@ -402,7 +402,7 @@ func TestExecuteSync_CopiesAndDeletes(t *testing.T) {
 		ToCopy:   intend(src, "Example Game 1 (USA).zip", "Example Game 2 (USA).zip"),
 		ToDelete: []string{"stale.zip"},
 	}
-	if err := ExecuteSync(dst, plan, false); err != nil {
+	if _, err := ExecuteSync(dst, plan, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -441,7 +441,7 @@ func TestExecuteSync_CopiesFromPerFileDir(t *testing.T) {
 			{Name: "From B.zip", Dir: srcB},
 		},
 	}
-	if err := ExecuteSync(dst, plan, false); err != nil {
+	if _, err := ExecuteSync(dst, plan, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -464,7 +464,7 @@ func TestExecuteSync_DoesNotMutateSource(t *testing.T) {
 	srcEntriesBefore, _ := ListFiles(src)
 
 	plan := SyncPlan{ToCopy: intend(src, "Example Game 1 (USA).zip")}
-	if err := ExecuteSync(dst, plan, false); err != nil {
+	if _, err := ExecuteSync(dst, plan, false); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,0 +1,132 @@
+package fsutil
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// destWriter puts files into a destination directory without ever
+// overwriting one that the current sync isn't deleting anyway. It asks the
+// filesystem whether a name is taken instead of comparing strings, because
+// many filesystems treat "Game.zip" and "game.zip" as one file.
+type destWriter struct {
+	dir      string
+	listed   map[string]struct{} // names present when the sync began, as stored on disk
+	deleting map[string]struct{} // names still to be deleted
+	written  map[string]struct{} // names written by this sync
+}
+
+// newDestWriter creates dir if needed. toDelete names the files in it that
+// may be replaced.
+func newDestWriter(dir string, toDelete []string) (*destWriter, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	names, err := ListFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	w := &destWriter{
+		dir:      dir,
+		listed:   make(map[string]struct{}, len(names)),
+		deleting: make(map[string]struct{}, len(toDelete)),
+		written:  make(map[string]struct{}),
+	}
+	for _, n := range names {
+		w.listed[n] = struct{}{}
+	}
+	for _, n := range toDelete {
+		w.deleting[n] = struct{}{}
+	}
+	return w, nil
+}
+
+// check reports whether name may be written. If that replaces a file this
+// sync is deleting, replaces is that file's name on disk, which can differ
+// from name in case or Unicode form.
+func (w *destWriter) check(name string) (ok bool, replaces string, err error) {
+	if _, found := w.written[name]; found {
+		return false, "", nil
+	}
+	info, err := os.Lstat(filepath.Join(w.dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return true, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	if _, found := w.deleting[name]; found {
+		return true, name, nil
+	}
+	if _, found := w.listed[name]; found {
+		return false, "", nil
+	}
+	old, err := w.spelling(name, info)
+	if err != nil {
+		return false, "", err
+	}
+	if _, found := w.deleting[old]; found {
+		return true, old, nil
+	}
+	return false, "", nil
+}
+
+// spelling returns the name under which the directory lists the existing
+// file that name refers to, or "" if that can't be told for certain.
+func (w *destWriter) spelling(name string, info os.FileInfo) (string, error) {
+	entries, err := os.ReadDir(w.dir)
+	if err != nil {
+		return "", err
+	}
+	folded := ""
+	for _, e := range entries {
+		if e.Name() == name {
+			return name, nil
+		}
+		if strings.EqualFold(e.Name(), name) {
+			folded = e.Name()
+		}
+	}
+	if folded != "" {
+		return folded, nil
+	}
+	// The names differ in Unicode form. More than one match means hard
+	// links, where any of them could be the one.
+	match := ""
+	for _, e := range entries {
+		other, err := os.Lstat(filepath.Join(w.dir, e.Name()))
+		if err != nil || !os.SameFile(info, other) {
+			continue
+		}
+		if match != "" {
+			return "", nil
+		}
+		match = e.Name()
+	}
+	return match, nil
+}
+
+// commit moves the finished file tmp, which must be on the same
+// filesystem, into place as name. It returns false, leaving tmp where it
+// is, if name is taken by a file that must be kept.
+func (w *destWriter) commit(tmp, name string) (bool, error) {
+	ok, replaces, err := w.check(name)
+	if err != nil || !ok {
+		return false, err
+	}
+	if replaces != "" && replaces != name {
+		// Renaming over a differently spelled name keeps the old spelling,
+		// so the old file has to go first.
+		if err := os.Remove(filepath.Join(w.dir, replaces)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	if err := os.Rename(tmp, filepath.Join(w.dir, name)); err != nil {
+		return false, err
+	}
+	delete(w.deleting, replaces)
+	w.written[name] = struct{}{}
+	return true, nil
+}

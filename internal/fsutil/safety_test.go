@@ -41,7 +41,7 @@ func TestExecuteSync_RefusesNamesThatEscape(t *testing.T) {
 		"copy":   {ToCopy: intend(src, "Game.zip", "../outside.txt"), ToDelete: []string{"Old.zip"}},
 		"delete": {ToCopy: intend(src, "Game.zip"), ToDelete: []string{"Old.zip", "../outside.txt"}},
 	} {
-		if err := ExecuteSync(dst, plan, false); err == nil {
+		if _, err := ExecuteSync(dst, plan, false); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
 		if got, _ := os.ReadFile(filepath.Join(root, "out", "outside.txt")); string(got) != "original" {

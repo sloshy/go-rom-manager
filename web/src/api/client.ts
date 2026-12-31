@@ -75,6 +75,8 @@ export interface MappingDetail {
 export interface SyncResult {
   copied: string[]
   deleted: string[]
+  /** Files not written because the destination already had one by that name. */
+  kept: string[]
 }
 
 /** One intended file plus the source directory it should be copied from. */

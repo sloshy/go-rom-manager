@@ -44,7 +44,7 @@ func TestExtractZip_PreservesEntryNames(t *testing.T) {
 	})
 	dst := t.TempDir()
 
-	produced, err := ExtractZip(zipPath, dst)
+	produced, err := extractTo(t, zipPath, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestExtractZip_FlattensSubdirectories(t *testing.T) {
 	})
 	dst := t.TempDir()
 
-	produced, err := ExtractZip(zipPath, dst)
+	produced, err := extractTo(t, zipPath, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestExtractZip_RejectsFlattenCollisions(t *testing.T) {
 	})
 	dst := t.TempDir()
 
-	if _, err := ExtractZip(zipPath, dst); err == nil {
+	if _, err := extractTo(t, zipPath, dst); err == nil {
 		t.Error("expected error for duplicate flattened basenames, got nil")
 	}
 	// Failure should leave dest empty (no partial extraction).
@@ -128,7 +128,7 @@ func TestExtractZip_RejectsZipSlip(t *testing.T) {
 	})
 	dst := t.TempDir()
 
-	produced, err := ExtractZip(zipPath, dst)
+	produced, err := extractTo(t, zipPath, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestExtractZip_EmptyZipErrors(t *testing.T) {
 	makeZip(t, zipPath, map[string]string{})
 	dst := t.TempDir()
 
-	if _, err := ExtractZip(zipPath, dst); err == nil {
+	if _, err := extractTo(t, zipPath, dst); err == nil {
 		t.Error("expected error for empty zip, got nil")
 	}
 }
@@ -173,7 +173,7 @@ func TestExecuteSync_ExtractPreservesNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ExecuteSync(dst, plan, true); err != nil {
+	if _, err := ExecuteSync(dst, plan, true); err != nil {
 		t.Fatal(err)
 	}
 	entries, _ := ListFiles(dst)
@@ -207,7 +207,7 @@ func TestExecuteSync_NoExtractWhenFlagOff(t *testing.T) {
 	makeZip(t, zipPath, map[string]string{"rom.bin": "x"})
 
 	plan := SyncPlan{ToCopy: intend(src, "Game.zip")}
-	if err := ExecuteSync(dst, plan, false); err != nil {
+	if _, err := ExecuteSync(dst, plan, false); err != nil {
 		t.Fatal(err)
 	}
 	entries, _ := ListFiles(dst)
@@ -223,7 +223,7 @@ func TestExtractZip_BackslashEntryStaysInDest(t *testing.T) {
 	makeZip(t, zipPath, map[string]string{`..\..\escape.bin`: "X"})
 	dst := filepath.Join(root, "a", "dest")
 
-	_, err := ExtractZip(zipPath, dst)
+	_, err := extractTo(t, zipPath, dst)
 	if runtime.GOOS == "windows" && err == nil {
 		t.Error("expected an error for a backslash path on Windows")
 	}
@@ -232,4 +232,15 @@ func TestExtractZip_BackslashEntryStaysInDest(t *testing.T) {
 			t.Errorf("entry escaped into %s", dir)
 		}
 	}
+}
+
+// extractTo runs extractZip against a directory with nothing to delete.
+func extractTo(t *testing.T, zipPath, dst string) ([]string, error) {
+	t.Helper()
+	w, err := newDestWriter(dst, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	produced, _, err := extractZip(zipPath, w)
+	return produced, err
 }

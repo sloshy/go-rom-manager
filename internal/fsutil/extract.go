@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"path"
@@ -11,23 +12,28 @@ import (
 	"sort"
 )
 
-// ExtractZip extracts srcZip into destDir, preserving each entry's
+// extractZip extracts srcZip into dest, preserving each entry's
 // original basename. Subdirectory structure inside the zip is flattened
-// (every entry lands directly in destDir), so two entries with the
+// (every entry lands directly in dest), so two entries with the
 // same basename in different subdirs produce a duplicate-name error.
 //
 // Atomicity is best-effort, not transactional: every entry is first
-// written to a sibling temp directory, then renamed into destDir. A
-// failure during the write phase leaves no files in destDir (the temp
+// written to a sibling temp directory, then renamed into dest. A
+// failure during the write phase leaves no files in dest (the temp
 // dir is wholly removed). A failure during the rename phase, however,
-// can leave the entries already moved into destDir in place — POSIX
+// can leave the entries already moved into dest in place — POSIX
 // has no atomic multi-file move and rolling back successful renames
 // would itself need to be atomic. In practice rename within the same
 // filesystem rarely fails after MkdirTemp has succeeded; callers
-// should treat a non-nil error from ExtractZip as "destDir may be in
+// should treat a non-nil error from extractZip as "dest may be in
 // a mixed state" and surface it to the user.
 //
-// Returns the list of basenames produced in destDir, sorted.
+// An entry whose name is already taken in dest by a file that must be kept
+// is not extracted. It is returned in kept, unless the two files are
+// identical: a mapping without the right allowed extensions extracts the
+// same zip on every sync, and that isn't worth reporting.
+//
+// produced and kept are basenames, sorted.
 //
 // Whether the produced files round-trip via the mapping's alt-extension
 // rules depends entirely on the zip's inner naming — alt-ext matching
@@ -36,31 +42,24 @@ import (
 // though their stems differ. Inner files whose names don't share a
 // variant key with any source file appear as orange "no source
 // counterpart" entries and must be managed manually.
-func ExtractZip(srcZip, destDir string) ([]string, error) {
+func extractZip(srcZip string, dest *destWriter) (produced, kept []string, err error) {
 	zr, err := zip.OpenReader(srcZip)
 	if err != nil {
-		return nil, fmt.Errorf("open zip: %w", err)
+		return nil, nil, fmt.Errorf("open zip: %w", err)
 	}
 	defer zr.Close()
 
 	if len(zr.File) == 0 {
-		return nil, errors.New("zip contained no extractable files")
+		return nil, nil, errors.New("zip contained no extractable files")
 	}
 
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create dest dir: %w", err)
-	}
-	tmpDir, err := os.MkdirTemp(destDir, ".extract-*")
+	tmpDir, err := os.MkdirTemp(dest.dir, ".extract-*")
 	if err != nil {
-		return nil, fmt.Errorf("create temp dir: %w", err)
+		return nil, nil, fmt.Errorf("create temp dir: %w", err)
 	}
-	cleanup := true
-	defer func() {
-		if cleanup {
-			os.RemoveAll(tmpDir)
-		}
-	}()
+	defer os.RemoveAll(tmpDir)
 
+	var extracted []string
 	planned := make(map[string]string, len(zr.File))
 	for _, zf := range zr.File {
 		if zf.FileInfo().IsDir() {
@@ -75,39 +74,67 @@ func ExtractZip(srcZip, destDir string) ([]string, error) {
 			continue
 		}
 		if err := EnsureFileName(inner); err != nil {
-			return nil, fmt.Errorf("zip entry %q: %w", zf.Name, err)
+			return nil, nil, fmt.Errorf("zip entry %q: %w", zf.Name, err)
 		}
 		if existing, ok := planned[inner]; ok {
-			return nil, fmt.Errorf("zip contains multiple entries that would flatten to %q (e.g. %q and %q)", inner, existing, zf.Name)
+			return nil, nil, fmt.Errorf("zip contains multiple entries that would flatten to %q (e.g. %q and %q)", inner, existing, zf.Name)
 		}
 		planned[inner] = zf.Name
 
+		ok, _, err := dest.check(inner)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			if !sameContents(zf, filepath.Join(dest.dir, inner)) {
+				kept = append(kept, inner)
+			}
+			continue
+		}
+		extracted = append(extracted, inner)
+
 		dstPath := filepath.Join(tmpDir, inner)
 		if err := writeZipEntry(zf, dstPath); err != nil {
-			return nil, fmt.Errorf("extract %s: %w", zf.Name, err)
+			return nil, nil, fmt.Errorf("extract %s: %w", zf.Name, err)
 		}
 	}
 	if len(planned) == 0 {
-		return nil, errors.New("zip contained no extractable files")
+		return nil, nil, errors.New("zip contained no extractable files")
 	}
 
-	produced := make([]string, 0, len(planned))
-	for name := range planned {
-		produced = append(produced, name)
-	}
-	sort.Strings(produced)
-	for _, name := range produced {
-		from := filepath.Join(tmpDir, name)
-		to := filepath.Join(destDir, name)
-		if err := os.Rename(from, to); err != nil {
-			return nil, fmt.Errorf("move %s into place: %w", name, err)
+	sort.Strings(extracted)
+	for _, name := range extracted {
+		placed, err := dest.commit(filepath.Join(tmpDir, name), name)
+		if err != nil {
+			return produced, kept, fmt.Errorf("move %s into place: %w", name, err)
+		}
+		if placed {
+			produced = append(produced, name)
+		} else {
+			kept = append(kept, name)
 		}
 	}
-	cleanup = false
-	if err := os.Remove(tmpDir); err != nil && !os.IsNotExist(err) {
-		return produced, fmt.Errorf("remove temp dir: %w", err)
+	sort.Strings(kept)
+	return produced, kept, nil
+}
+
+// sameContents reports whether path is a regular file whose size and
+// checksum match the zip entry's.
+func sameContents(zf *zip.File, path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || uint64(info.Size()) != zf.UncompressedSize64 {
+		return false
 	}
-	return produced, nil
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sum := crc32.NewIEEE()
+	if _, err := io.Copy(sum, f); err != nil {
+		return false
+	}
+	return sum.Sum32() == zf.CRC32
 }
 
 func writeZipEntry(zf *zip.File, dstPath string) error {
@@ -117,7 +144,9 @@ func writeZipEntry(zf *zip.File, dstPath string) error {
 	}
 	defer rc.Close()
 
-	out, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	// O_EXCL catches two entries whose names the filesystem treats as one,
+	// such as "a.bin" and "A.bin", before anything reaches the destination.
+	out, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}

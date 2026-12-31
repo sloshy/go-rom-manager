@@ -14,6 +14,7 @@ export interface MappingEditorProps {
 export const MappingEditor: Component<MappingEditorProps> = (props) => {
   const [syncing, setSyncing] = createSignal(false)
   const [syncError, setSyncError] = createSignal<string | null>(null)
+  const [keptFiles, setKeptFiles] = createSignal<string[]>([])
   const [contextMenu, setContextMenu] = createSignal<{
     filename: string
     x: number
@@ -34,8 +35,10 @@ export const MappingEditor: Component<MappingEditorProps> = (props) => {
   const onSync = async () => {
     setSyncing(true)
     setSyncError(null)
+    setKeptFiles([])
     try {
-      await editor.sync()
+      const result = await editor.sync()
+      setKeptFiles(result?.kept ?? [])
     } catch (e) {
       setSyncError((e as Error).message)
     } finally {
@@ -67,6 +70,16 @@ export const MappingEditor: Component<MappingEditorProps> = (props) => {
       </Show>
       <Show when={syncError()}>
         <div class="text-danger">! Sync failed: {syncError()}</div>
+      </Show>
+      <Show when={keptFiles().length > 0}>
+        <div
+          class="text-amber"
+          style={{ 'max-height': '6em', 'overflow-y': 'auto', 'flex-shrink': 0 }}
+        >
+          ! Sync doesn't overwrite files it isn't managing, so it kept the ones already in the
+          destination with these names: {keptFiles().join(', ')}. To replace one, move or delete it,
+          then copy that game again.
+        </div>
       </Show>
 
       <div class="tui-grid-2" style={{ flex: 1, 'min-height': 0, overflow: 'hidden' }}>

@@ -41,7 +41,7 @@ beforeEach(() => {
       const u = typeof url === 'string' ? url : (url as URL).toString()
       if (u.endsWith('/sync') && init?.method === 'POST') {
         lastSyncBody = JSON.parse(init.body as string)
-        return new Response(JSON.stringify({ copied: [], deleted: [] }), {
+        return new Response(JSON.stringify({ copied: [], deleted: [], kept: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })

@@ -54,7 +54,7 @@ type SyncPlan struct {
 // .zip on the next sync. The exception is a dest file that is itself in
 // intended: it satisfies only its own entry, so the missing tracks of a
 // partly copied set are still copied. (It still stands in for a .zip,
-// whose extraction would overwrite it.) Pass nil for the original strict-name behavior.
+// which may have been extracted into it.) Pass nil for the original strict-name behavior.
 //
 // All file names are basenames (no path separators); destDir is read via
 // ListFiles.
@@ -82,8 +82,8 @@ func ComputeSync(intended []SourceFile, sourceFiles []string, destDir string, al
 	// A dest file that is itself intended represents only itself. Letting
 	// it stand in for the rest of its variant would mean a lone .cue hides
 	// that the tracks beside it were never copied. Zips are the exception
-	// (haveAnyVariants): they may be extracted, which would overwrite the
-	// very files that already represent them.
+	// (haveAnyVariants): the files already there may have come from the
+	// zip, so extracting it on every sync would achieve nothing.
 	haveAltVariants := make(map[string]struct{}, len(dest))
 	haveAnyVariants := make(map[string]struct{}, len(dest))
 	for _, f := range dest {
@@ -166,80 +166,125 @@ func ExtAllowed(name string, allowed []string) bool {
 	return false
 }
 
+// SyncResult lists what ExecuteSync did, by filename.
+type SyncResult struct {
+	Copied  []string // plan entries copied, or archives that had files extracted
+	Deleted []string // files removed from the destination
+	// Kept lists files that were not written because the destination
+	// already had a file by that name which this sync wasn't deleting,
+	// or had just written. Each name appears once.
+	Kept []string
+}
+
 // ExecuteSync applies a SyncPlan: it copies each ToCopy file from its own
 // source directory into destDir (atomically, via a temp file + rename)
 // and removes each ToDelete file from destDir. Source directories are
 // never modified.
 //
+// Only files in ToDelete are ever replaced. If anything else already has
+// the name of a file to be written, it is left alone and reported in
+// SyncResult.Kept; see destWriter for how names are compared.
+//
 // When extractArchives is true, ToCopy entries with a .zip extension
 // are extracted into destDir (preserving each entry's basename, with
 // any subdirectory structure flattened) instead of copied verbatim —
-// see ExtractZip. Non-zip entries are always copied as-is.
+// see extractZip. Non-zip entries are always copied as-is.
 //
 // Every name in the plan must be a plain file name (see EnsureFileName);
 // otherwise nothing is copied or deleted.
 //
 // destDir is created if it does not exist.
-func ExecuteSync(destDir string, plan SyncPlan, extractArchives bool) error {
+func ExecuteSync(destDir string, plan SyncPlan, extractArchives bool) (SyncResult, error) {
+	var res SyncResult
 	for _, f := range plan.ToCopy {
 		if err := EnsureFileName(f.Name); err != nil {
-			return err
+			return res, err
 		}
 	}
 	for _, name := range plan.ToDelete {
 		if err := EnsureFileName(name); err != nil {
-			return err
+			return res, err
 		}
 	}
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return fmt.Errorf("create dest dir: %w", err)
+	dest, err := newDestWriter(destDir, plan.ToDelete)
+	if err != nil {
+		return res, fmt.Errorf("open dest dir: %w", err)
+	}
+	reported := map[string]struct{}{}
+	keep := func(name string) {
+		if _, dup := reported[name]; !dup {
+			reported[name] = struct{}{}
+			res.Kept = append(res.Kept, name)
+		}
 	}
 	for _, f := range plan.ToCopy {
 		src := filepath.Join(f.Dir, f.Name)
 		if extractArchives && strings.EqualFold(filepath.Ext(f.Name), ".zip") {
-			if _, err := ExtractZip(src, destDir); err != nil {
-				return fmt.Errorf("extract %s: %w", f.Name, err)
+			produced, kept, err := extractZip(src, dest)
+			for _, name := range kept {
+				keep(name)
+			}
+			if err != nil {
+				return res, fmt.Errorf("extract %s: %w", f.Name, err)
+			}
+			if len(produced) > 0 {
+				res.Copied = append(res.Copied, f.Name)
 			}
 			continue
 		}
-		dst := filepath.Join(destDir, f.Name)
-		if err := copyAtomic(src, dst); err != nil {
-			return fmt.Errorf("copy %s: %w", f.Name, err)
+		copied, err := copyInto(src, dest, f.Name)
+		if err != nil {
+			return res, fmt.Errorf("copy %s: %w", f.Name, err)
+		}
+		if copied {
+			res.Copied = append(res.Copied, f.Name)
+		} else {
+			keep(f.Name)
 		}
 	}
 	for _, name := range plan.ToDelete {
-		dst := filepath.Join(destDir, name)
-		if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("delete %s: %w", name, err)
+		if _, ok := dest.written[name]; ok { // replaced, not gone
+			continue
 		}
+		if _, ok := dest.deleting[name]; ok {
+			if err := os.Remove(filepath.Join(destDir, name)); err != nil && !os.IsNotExist(err) {
+				return res, fmt.Errorf("delete %s: %w", name, err)
+			}
+		}
+		res.Deleted = append(res.Deleted, name)
 	}
-	return nil
+	return res, nil
 }
 
-func copyAtomic(src, dst string) error {
+// copyInto copies src into dest as name, via a temp file so that a failure
+// never leaves a partial file. It returns false if dest kept its own file.
+func copyInto(src string, dest *destWriter, name string) (bool, error) {
+	if ok, _, err := dest.check(name); err != nil || !ok {
+		return false, err
+	}
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer in.Close()
 
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".sync-*.tmp")
+	tmp, err := os.CreateTemp(dest.dir, ".sync-*.tmp")
 	if err != nil {
-		return err
+		return false, err
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 
 	if _, err := io.Copy(tmp, in); err != nil {
 		tmp.Close()
-		return err
+		return false, err
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return err
+		return false, err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return false, err
 	}
-	return os.Rename(tmpName, dst)
+	return dest.commit(tmpName, name)
 }

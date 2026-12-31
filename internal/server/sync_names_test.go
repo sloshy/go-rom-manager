@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/slosh/go-rom-manager/internal/config"
@@ -100,5 +101,42 @@ func TestSync_AllowsMissingSourceForFileAlreadyInDest(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dst, name)); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestSync_ReportsKeptFiles(t *testing.T) {
+	ts, srcRoot, dst, store := setupTestServer(t)
+	src := filepath.Join(srcRoot, "console-a")
+	const name = "Example Game 1 (USA).zip"
+	m, err := store.Add(config.Mapping{Name: "Test Mapping", SourcePaths: []string{src}, DestPath: dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sync := func() string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"intended": intendedFiles(src, name)})
+		resp, err := http.Post(ts.URL+"/api/mappings/"+m.ID+"/sync", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out bytes.Buffer
+		if _, err := out.ReadFrom(resp.Body); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	// A folder by that name isn't listed as a file, so the copy is tried.
+	if err := os.Mkdir(filepath.Join(dst, name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sync(), `{"copied":[],"deleted":[],"kept":["`+name+`"]}`; got != want {
+		t.Errorf("response = %s, want %s", got, want)
+	}
+	if err := os.Remove(filepath.Join(dst, name)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sync(), `{"copied":["`+name+`"],"deleted":[],"kept":[]}`; got != want {
+		t.Errorf("response = %s, want %s", got, want)
 	}
 }

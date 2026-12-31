@@ -621,16 +621,15 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := fsutil.ExecuteSync(m.DestPath, plan, m.ExtractArchives); err != nil {
+	res, err := fsutil.ExecuteSync(m.DestPath, plan, m.ExtractArchives)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	copied := make([]string, len(plan.ToCopy))
-	for i, f := range plan.ToCopy {
-		copied[i] = f.Name
-	}
+	// Append to an empty slice so that no result is sent as null.
 	writeJSON(w, http.StatusOK, map[string]any{
-		"copied":  copied,
-		"deleted": plan.ToDelete,
+		"copied":  append([]string{}, res.Copied...),
+		"deleted": append([]string{}, res.Deleted...),
+		"kept":    append([]string{}, res.Kept...),
 	})
 }
