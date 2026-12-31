@@ -192,6 +192,27 @@ func TestExecuteSync_HardLinkToDeletedFileIsKept(t *testing.T) {
 		SyncResult{Deleted: []string{"Old.zip"}, Kept: []string{"Other.zip"}})
 }
 
+// Go folds the long s to s, but some filesystems (exFAT, HFS+) don't.
+func TestDestWriter_SpellingPicksTheSameFile(t *testing.T) {
+	dst := t.TempDir()
+	writeFile(t, filepath.Join(dst, "Game s.zip"), "mine")
+	writeFile(t, filepath.Join(dst, "Game \u017f.zip"), "old")
+	if len(contents(t, dst)) != 2 {
+		t.Skip("filesystem treats both names as one")
+	}
+	w, err := newDestWriter(dst, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(filepath.Join(dst, "Game s.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.spelling("Game S.zip", info); got != "Game s.zip" || err != nil {
+		t.Errorf("spelling = %q, %v; want \"Game s.zip\"", got, err)
+	}
+}
+
 func TestExecuteSync_SwitchingToNameDifferingByUnicodeForm(t *testing.T) {
 	const composed, decomposed = "Caf\u00e9.zip", "Cafe\u0301.zip"
 	src, dst := t.TempDir(), t.TempDir()

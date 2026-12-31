@@ -80,32 +80,44 @@ func (w *destWriter) spelling(name string, info os.FileInfo) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	folded := ""
+	var folded, others []string
 	for _, e := range entries {
 		if e.Name() == name {
 			return name, nil
 		}
 		if strings.EqualFold(e.Name(), name) {
-			folded = e.Name()
+			folded = append(folded, e.Name())
+		} else {
+			others = append(others, e.Name())
 		}
 	}
-	if folded != "" {
-		return folded, nil
-	}
-	// The names differ in Unicode form. More than one match means hard
-	// links, where any of them could be the one.
-	match := ""
-	for _, e := range entries {
-		other, err := os.Lstat(filepath.Join(w.dir, e.Name()))
-		if err != nil || !os.SameFile(info, other) {
-			continue
-		}
-		if match != "" {
+	// Names that differ only by case come first: they settle it without
+	// checking every file, and a hard link elsewhere doesn't confuse it.
+	// More than one match means any of them could be the one.
+	for _, names := range [][]string{folded, others} {
+		if same := w.sameFile(info, names); len(same) == 1 {
+			return same[0], nil
+		} else if len(same) > 1 {
 			return "", nil
 		}
-		match = e.Name()
 	}
-	return match, nil
+	// Some network drives report no usable file identity.
+	if len(folded) == 1 {
+		return folded[0], nil
+	}
+	return "", nil
+}
+
+// sameFile returns those of names that are the same file as info.
+func (w *destWriter) sameFile(info os.FileInfo, names []string) []string {
+	var same []string
+	for _, n := range names {
+		other, err := os.Lstat(filepath.Join(w.dir, n))
+		if err == nil && os.SameFile(info, other) {
+			same = append(same, n)
+		}
+	}
+	return same
 }
 
 // commit moves the finished file tmp, which must be on the same
