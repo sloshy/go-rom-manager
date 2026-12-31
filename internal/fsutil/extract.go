@@ -4,13 +4,18 @@ import (
 	"archive/zip"
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
 )
+
+type extractResult struct {
+	produced []string // every file written
+	replaced []string // those of them that took the place of a superseded file
+	kept     []string // files not written, see extractZip
+}
 
 // extractZip extracts srcZip into dest, preserving each entry's
 // original basename. Subdirectory structure inside the zip is flattened
@@ -31,9 +36,10 @@ import (
 // An entry whose name is already taken in dest by a file that must be kept
 // is not extracted. It is returned in kept, unless the two files are
 // identical: a mapping without the right allowed extensions extracts the
-// same zip on every sync, and that isn't worth reporting.
+// same zip on every sync, and that isn't worth reporting. superseded may
+// allow such a file to be replaced after all; it is given its name on disk.
 //
-// produced and kept are basenames, sorted.
+// The result lists basenames, sorted.
 //
 // Whether the produced files round-trip via the mapping's alt-extension
 // rules depends entirely on the zip's inner naming — alt-ext matching
@@ -42,24 +48,25 @@ import (
 // though their stems differ. Inner files whose names don't share a
 // variant key with any source file appear as orange "no source
 // counterpart" entries and must be managed manually.
-func extractZip(srcZip string, dest *destWriter) (produced, kept []string, err error) {
+func extractZip(srcZip string, dest *destWriter, superseded func(old string) bool) (res extractResult, err error) {
 	zr, err := zip.OpenReader(srcZip)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open zip: %w", err)
+		return res, fmt.Errorf("open zip: %w", err)
 	}
 	defer zr.Close()
 
 	if len(zr.File) == 0 {
-		return nil, nil, errors.New("zip contained no extractable files")
+		return res, errors.New("zip contained no extractable files")
 	}
 
 	tmpDir, err := os.MkdirTemp(dest.dir, ".extract-*")
 	if err != nil {
-		return nil, nil, fmt.Errorf("create temp dir: %w", err)
+		return res, fmt.Errorf("create temp dir: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
 	var extracted []string
+	replacing := map[string]bool{}
 	planned := make(map[string]string, len(zr.File))
 	for _, zf := range zr.File {
 		if zf.FileInfo().IsDir() {
@@ -74,67 +81,60 @@ func extractZip(srcZip string, dest *destWriter) (produced, kept []string, err e
 			continue
 		}
 		if err := EnsureFileName(inner); err != nil {
-			return nil, nil, fmt.Errorf("zip entry %q: %w", zf.Name, err)
+			return res, fmt.Errorf("zip entry %q: %w", zf.Name, err)
 		}
 		if existing, ok := planned[inner]; ok {
-			return nil, nil, fmt.Errorf("zip contains multiple entries that would flatten to %q (e.g. %q and %q)", inner, existing, zf.Name)
+			return res, fmt.Errorf("zip contains multiple entries that would flatten to %q (e.g. %q and %q)", inner, existing, zf.Name)
 		}
 		planned[inner] = zf.Name
 
 		ok, _, err := dest.check(inner)
 		if err != nil {
-			return nil, nil, err
+			return res, err
 		}
 		if !ok {
-			if !sameContents(zf, filepath.Join(dest.dir, inner)) {
-				kept = append(kept, inner)
+			old, err := dest.existing(inner)
+			if err != nil {
+				return res, err
 			}
-			continue
+			if dest.matches(inner, zf.UncompressedSize64, zf.CRC32) {
+				continue
+			}
+			if old == "" || !superseded(old) {
+				res.kept = append(res.kept, inner)
+				continue
+			}
+			dest.deleting[old] = struct{}{}
+			replacing[inner] = true
 		}
 		extracted = append(extracted, inner)
 
 		dstPath := filepath.Join(tmpDir, inner)
 		if err := writeZipEntry(zf, dstPath); err != nil {
-			return nil, nil, fmt.Errorf("extract %s: %w", zf.Name, err)
+			return res, fmt.Errorf("extract %s: %w", zf.Name, err)
 		}
 	}
 	if len(planned) == 0 {
-		return nil, nil, errors.New("zip contained no extractable files")
+		return res, errors.New("zip contained no extractable files")
 	}
 
 	sort.Strings(extracted)
 	for _, name := range extracted {
 		placed, err := dest.commit(filepath.Join(tmpDir, name), name)
 		if err != nil {
-			return produced, kept, fmt.Errorf("move %s into place: %w", name, err)
+			return res, fmt.Errorf("move %s into place: %w", name, err)
 		}
-		if placed {
-			produced = append(produced, name)
-		} else {
-			kept = append(kept, name)
+		if !placed {
+			res.kept = append(res.kept, name)
+			continue
+		}
+		res.produced = append(res.produced, name)
+		if replacing[name] {
+			res.replaced = append(res.replaced, name)
 		}
 	}
-	sort.Strings(kept)
-	return produced, kept, nil
-}
-
-// sameContents reports whether path is a regular file whose size and
-// checksum match the zip entry's.
-func sameContents(zf *zip.File, path string) bool {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || uint64(info.Size()) != zf.UncompressedSize64 {
-		return false
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	sum := crc32.NewIEEE()
-	if _, err := io.Copy(sum, f); err != nil {
-		return false
-	}
-	return sum.Sum32() == zf.CRC32
+	sort.Strings(res.kept)
+	return res, nil
 }
 
 func writeZipEntry(zf *zip.File, dstPath string) error {

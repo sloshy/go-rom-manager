@@ -8,7 +8,7 @@ import type { MappingDetail } from '../api/client'
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 
-function stubServer(kept: string[], blocked = '') {
+function stubServer(kept: string[], blocked = '', replaced: string[] = []) {
   const file = 'Example Game 1 (USA).zip'
   const detail: MappingDetail = {
     mapping: {
@@ -31,7 +31,7 @@ function stubServer(kept: string[], blocked = '') {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
-      json(url.endsWith('/sync') ? { copied: [file], deleted: [], kept } : detail),
+      json(url.endsWith('/sync') ? { copied: [file], deleted: [], kept, replaced } : detail),
     ),
   )
 }
@@ -60,15 +60,22 @@ describe('MappingEditor sync result', () => {
   it('lists files the sync refused to overwrite', async () => {
     stubServer(['notes.txt', 'Other.bin'])
     await selectAndSync()
-    expect((await screen.findByText(/it kept the ones/)).textContent).toContain(
+    expect((await screen.findByText(/not overwritten/)).textContent).toContain(
       'notes.txt, Other.bin',
     )
+  })
+
+  it('lists files replaced by another version', async () => {
+    stubServer([], '', ['rom.bin'])
+    await selectAndSync()
+    expect(await screen.findByText(/Replaced files from another version: rom.bin/)).toBeVisible()
   })
 
   it('shows no notice when nothing was kept', async () => {
     stubServer([])
     await selectAndSync()
-    expect(screen.queryByText(/it kept the ones/)).toBeNull()
+    expect(screen.queryByText(/not overwritten/)).toBeNull()
+    expect(screen.queryByText(/Replaced files/)).toBeNull()
   })
 })
 

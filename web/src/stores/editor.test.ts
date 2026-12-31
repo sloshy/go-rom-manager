@@ -41,7 +41,7 @@ beforeEach(() => {
       const u = typeof url === 'string' ? url : (url as URL).toString()
       if (u.endsWith('/sync') && init?.method === 'POST') {
         lastSyncBody = JSON.parse(init.body as string)
-        return new Response(JSON.stringify({ copied: [], deleted: [], kept: [] }), {
+        return new Response(JSON.stringify({ copied: [], deleted: [], kept: [], replaced: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })
@@ -570,5 +570,63 @@ describe('editor', () => {
     expect(editor.isFileSelected('Example Game 1 (USA).zip')).toBe(false)
     expect(editor.filesToRemove()).toEqual([])
     expect(editor.extraFiles()).toEqual([])
+  })
+})
+
+describe('moving between mappings while requests are running', () => {
+  const detailFor = (id: string): MappingDetail => ({
+    mapping: {
+      id,
+      name: id,
+      sourcePaths: ['/s'],
+      primarySource: '',
+      destPath: '/d',
+      manualGroups: {},
+      allowedExtensions: [],
+      extractArchives: false,
+    },
+    blocked: '',
+    sources: [{ path: '/s', files: [], groups: [] }],
+    destFiles: [],
+    effectivePreferences: [],
+    effectiveLowPriorityTags: [],
+  })
+
+  /** Answers every request at once, except those ending in `slow`. */
+  function holdBack(slow: string) {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith(slow)) await gate
+        const body = url.endsWith('/sync')
+          ? { copied: [], deleted: [], kept: [], replaced: [] }
+          : detailFor(url.split('/').pop()!)
+        return new Response(JSON.stringify(body), {
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+    return release
+  }
+
+  it('ignores a slow load once another mapping was opened', async () => {
+    const release = holdBack('/a')
+    const first = editor.load('a')
+    await editor.load('b')
+    release()
+    await first
+    expect(editor.state.detail?.mapping.id).toBe('b')
+  })
+
+  it('does not return to a mapping when its sync finishes late', async () => {
+    const release = holdBack('/sync')
+    await editor.load('a')
+    const syncing = editor.sync()
+    await editor.load('b')
+    release()
+    await syncing
+    expect(editor.state.detail?.mapping.id).toBe('b')
   })
 })

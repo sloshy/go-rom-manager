@@ -241,6 +241,6 @@ func extractTo(t *testing.T, zipPath, dst string) ([]string, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	produced, _, err := extractZip(zipPath, w)
-	return produced, err
+	res, err := extractZip(zipPath, w, func(string) bool { return false })
+	return res.produced, err
 }

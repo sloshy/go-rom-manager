@@ -115,7 +115,11 @@ function deriveInitialSelected(
   return out
 }
 
+// Counts load() calls so that a slow response can't replace a newer one.
+let latestLoad = 0
+
 async function load(id: string) {
+  const thisLoad = ++latestLoad
   setState({
     loading: true,
     error: null,
@@ -124,6 +128,7 @@ async function load(id: string) {
   })
   try {
     const detail = await api.getMapping(id)
+    if (thisLoad !== latestLoad) return
     const ordered = orderSources(detail.sources, detail.mapping.primarySource)
     const owner = buildOwner(ordered)
     const active = detail.mapping.primarySource || detail.sources[0]?.path || ''
@@ -141,6 +146,7 @@ async function load(id: string) {
       loading: false,
     })
   } catch (e) {
+    if (thisLoad !== latestLoad) return
     setState({ loading: false, error: (e as Error).message })
   }
 }
@@ -338,7 +344,8 @@ async function sync() {
     intended,
     manualGroups: state.manualGroups,
   })
-  await load(id)
+  // The user may have moved to another mapping while the sync ran.
+  if (state.detail?.mapping.id === id) await load(id)
   return result
 }
 

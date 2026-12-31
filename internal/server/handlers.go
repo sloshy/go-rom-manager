@@ -3,8 +3,10 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/slosh/go-rom-manager/internal/config"
@@ -639,6 +641,9 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if m.ExtractArchives {
+		plan.FindVersions(req.Intended, slices.Collect(maps.Keys(available)), req.ManualGroups)
+	}
 	res, err := fsutil.ExecuteSync(m.DestPath, plan, m.ExtractArchives)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -646,8 +651,9 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 	// Append to an empty slice so that no result is sent as null.
 	writeJSON(w, http.StatusOK, map[string]any{
-		"copied":  append([]string{}, res.Copied...),
-		"deleted": append([]string{}, res.Deleted...),
-		"kept":    append([]string{}, res.Kept...),
+		"copied":   append([]string{}, res.Copied...),
+		"deleted":  append([]string{}, res.Deleted...),
+		"kept":     append([]string{}, res.Kept...),
+		"replaced": append([]string{}, res.Replaced...),
 	})
 }

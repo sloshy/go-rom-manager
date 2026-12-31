@@ -2,6 +2,8 @@ package fsutil
 
 import (
 	"errors"
+	"hash/crc32"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +16,10 @@ import (
 type destWriter struct {
 	dir      string
 	listed   map[string]struct{} // names present when the sync began, as stored on disk
-	deleting map[string]struct{} // names still to be deleted
+	deleting map[string]struct{} // names that may be replaced: those to be deleted, and any found to be superseded
 	written  map[string]struct{} // names written by this sync
+	sums     map[string]uint32   // CRC-32s already worked out by matches
+	lower    map[string]struct{} // listed, lowercase; filled in by hasAll
 }
 
 // newDestWriter creates dir if needed. toDelete names the files in it that
@@ -33,6 +37,7 @@ func newDestWriter(dir string, toDelete []string) (*destWriter, error) {
 		listed:   make(map[string]struct{}, len(names)),
 		deleting: make(map[string]struct{}, len(toDelete)),
 		written:  make(map[string]struct{}),
+		sums:     make(map[string]uint32),
 	}
 	for _, n := range names {
 		w.listed[n] = struct{}{}
@@ -120,6 +125,68 @@ func (w *destWriter) sameFile(info os.FileInfo, names []string) []string {
 	return same
 }
 
+// existing returns the name on disk of the file that name refers to, or ""
+// if this sync wrote it or it can't be identified.
+func (w *destWriter) existing(name string) (string, error) {
+	if _, found := w.written[name]; found {
+		return "", nil
+	}
+	if _, found := w.listed[name]; found {
+		return name, nil
+	}
+	info, err := os.Lstat(filepath.Join(w.dir, name))
+	if err != nil {
+		return "", err
+	}
+	old, err := w.spelling(name, info)
+	if _, found := w.written[old]; found {
+		return "", err
+	}
+	return old, err
+}
+
+// hasAll reports whether dir had a file for every entry, by name and
+// ignoring case, when the sync began.
+func (w *destWriter) hasAll(entries []zipEntry) bool {
+	if w.lower == nil {
+		w.lower = make(map[string]struct{}, len(w.listed))
+		for n := range w.listed {
+			w.lower[strings.ToLower(n)] = struct{}{}
+		}
+	}
+	for _, e := range entries {
+		if _, found := w.lower[e.name]; !found {
+			return false
+		}
+	}
+	return true
+}
+
+// matches reports whether name is a regular file with this size and CRC-32.
+// It reads the file only if the size is right, and then only once.
+func (w *destWriter) matches(name string, size uint64, crc uint32) bool {
+	path := filepath.Join(w.dir, name)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || uint64(info.Size()) != size {
+		return false
+	}
+	sum, known := w.sums[name]
+	if !known {
+		f, err := os.Open(path)
+		if err != nil {
+			return false
+		}
+		defer f.Close()
+		h := crc32.NewIEEE()
+		if _, err := io.Copy(h, f); err != nil {
+			return false
+		}
+		sum = h.Sum32()
+		w.sums[name] = sum
+	}
+	return sum == crc
+}
+
 // commit moves the finished file tmp, which must be on the same
 // filesystem, into place as name. It returns false, leaving tmp where it
 // is, if name is taken by a file that must be kept.
@@ -139,6 +206,7 @@ func (w *destWriter) commit(tmp, name string) (bool, error) {
 		return false, err
 	}
 	delete(w.deleting, replaces)
+	clear(w.sums) // the name may now hold a different file
 	w.written[name] = struct{}{}
 	return true, nil
 }

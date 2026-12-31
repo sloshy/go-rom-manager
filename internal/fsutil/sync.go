@@ -25,6 +25,12 @@ type SourceFile struct {
 type SyncPlan struct {
 	ToCopy   []SourceFile // files present in intended but missing from dest, tagged with their source dir
 	ToDelete []string     // files present in dest but not in intended
+
+	// Set by FindVersions.
+	intended map[string]struct{} // names, lowercase
+	selected []SourceFile        // intended zips
+	gameOf   map[string]string   // zip name to game title
+	versions map[SourceFile]zipVersions
 }
 
 // ComputeSync diffs an intended file set against the live destination
@@ -173,7 +179,8 @@ type SyncResult struct {
 	// Kept lists files that were not written because the destination
 	// already had a file by that name which this sync wasn't deleting,
 	// or had just written. Each name appears once.
-	Kept []string
+	Kept     []string
+	Replaced []string // extracted files that took the place of another version's
 }
 
 // ExecuteSync applies a SyncPlan: it copies each ToCopy file from its own
@@ -181,8 +188,10 @@ type SyncResult struct {
 // and removes each ToDelete file from destDir. Source directories are
 // never modified.
 //
-// Only files in ToDelete are ever replaced. If anything else already has
-// the name of a file to be written, it is left alone and reported in
+// Only two kinds of file are ever replaced: those in ToDelete, and, if
+// FindVersions was called, files that came from an unselected version of
+// the same game (see versionFinder.superseded). If anything else already
+// has the name of a file to be written, it is left alone and reported in
 // SyncResult.Kept; see destWriter for how names are compared.
 //
 // When extractArchives is true, ToCopy entries with a .zip extension
@@ -217,17 +226,19 @@ func ExecuteSync(destDir string, plan SyncPlan, extractArchives bool) (SyncResul
 			res.Kept = append(res.Kept, name)
 		}
 	}
+	finder := versionFinder{plan: plan, dest: dest, indexes: map[SourceFile]zipIndex{}}
 	for _, f := range plan.ToCopy {
 		src := filepath.Join(f.Dir, f.Name)
-		if extractArchives && strings.EqualFold(filepath.Ext(f.Name), ".zip") {
-			produced, kept, err := extractZip(src, dest)
-			for _, name := range kept {
+		if extractArchives && isZip(f.Name) {
+			ex, err := extractZip(src, dest, func(old string) bool { return finder.superseded(f, old) })
+			res.Replaced = append(res.Replaced, ex.replaced...)
+			for _, name := range ex.kept {
 				keep(name)
 			}
 			if err != nil {
 				return res, fmt.Errorf("extract %s: %w", f.Name, err)
 			}
-			if len(produced) > 0 {
+			if len(ex.produced) > 0 {
 				res.Copied = append(res.Copied, f.Name)
 			}
 			continue

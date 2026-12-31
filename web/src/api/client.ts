@@ -84,6 +84,8 @@ export interface SyncResult {
   deleted: string[]
   /** Files not written because the destination already had one by that name. */
   kept: string[]
+  /** Extracted files that took the place of another version's. */
+  replaced: string[]
 }
 
 /** One intended file plus the source directory it should be copied from. */

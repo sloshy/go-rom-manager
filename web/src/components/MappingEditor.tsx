@@ -15,6 +15,7 @@ export const MappingEditor: Component<MappingEditorProps> = (props) => {
   const [syncing, setSyncing] = createSignal(false)
   const [syncError, setSyncError] = createSignal<string | null>(null)
   const [keptFiles, setKeptFiles] = createSignal<string[]>([])
+  const [replacedFiles, setReplacedFiles] = createSignal<string[]>([])
   const [contextMenu, setContextMenu] = createSignal<{
     filename: string
     x: number
@@ -36,9 +37,11 @@ export const MappingEditor: Component<MappingEditorProps> = (props) => {
     setSyncing(true)
     setSyncError(null)
     setKeptFiles([])
+    setReplacedFiles([])
     try {
       const result = await editor.sync()
       setKeptFiles(result?.kept ?? [])
+      setReplacedFiles(result?.replaced ?? [])
     } catch (e) {
       setSyncError((e as Error).message)
     } finally {
@@ -78,14 +81,22 @@ export const MappingEditor: Component<MappingEditorProps> = (props) => {
       <Show when={syncError()}>
         <div class="text-danger">! Sync failed: {syncError()}</div>
       </Show>
+      <Show when={replacedFiles().length > 0}>
+        <div
+          class="text-dim"
+          style={{ 'max-height': '6em', 'overflow-y': 'auto', 'flex-shrink': 0 }}
+        >
+          Replaced files from another version: {replacedFiles().join(', ')}
+        </div>
+      </Show>
       <Show when={keptFiles().length > 0}>
         <div
           class="text-amber"
           style={{ 'max-height': '6em', 'overflow-y': 'auto', 'flex-shrink': 0 }}
         >
-          ! Sync doesn't overwrite files it isn't managing, so it kept the ones already in the
-          destination with these names: {keptFiles().join(', ')}. To replace one, move or delete it,
-          then copy that game again.
+          ! Already in the destination and not overwritten, because they may be your own files or
+          belong to something else you've selected: {keptFiles().join(', ')}. To use the new copy of
+          one, move or delete it, then copy that game again.
         </div>
       </Show>
 

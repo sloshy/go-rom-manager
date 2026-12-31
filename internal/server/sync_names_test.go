@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"net/http"
@@ -130,13 +131,78 @@ func TestSync_ReportsKeptFiles(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dst, name), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := sync(), `{"copied":[],"deleted":[],"kept":["`+name+`"]}`; got != want {
+	if got, want := sync(), `{"copied":[],"deleted":[],"kept":["`+name+`"],"replaced":[]}`; got != want {
 		t.Errorf("response = %s, want %s", got, want)
 	}
 	if err := os.Remove(filepath.Join(dst, name)); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := sync(), `{"copied":["`+name+`"],"deleted":[],"kept":[]}`; got != want {
+	if got, want := sync(), `{"copied":["`+name+`"],"deleted":[],"kept":[],"replaced":[]}`; got != want {
 		t.Errorf("response = %s, want %s", got, want)
 	}
+}
+
+func TestSync_SwitchingZipVersions(t *testing.T) {
+	const usa, europe, japan = "Game (USA).zip", "Game (Europe).zip", "Other Title (Japan).zip"
+	ts, srcRoot, dst, store := setupTestServer(t)
+	src := filepath.Join(srcRoot, "zips")
+	if err := os.Mkdir(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{usa, europe, japan} {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		f, err := zw.Create("rom.bin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(name)); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, name), buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := store.Add(config.Mapping{Name: "Test Mapping", SourcePaths: []string{src}, DestPath: dst, ExtractArchives: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rom := filepath.Join(dst, "rom.bin")
+	sync := func(manual map[string]string, wantRom, wantReplaced, wantKept string, names ...string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"intended": intendedFiles(src, names...), "manualGroups": manual})
+		resp, err := http.Post(ts.URL+"/api/mappings/"+m.ID+"/sync", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var res struct{ Replaced, Kept []string }
+		if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(rom); string(got) != wantRom {
+			t.Errorf("syncing %v: rom.bin = %q, want %q", names, got, wantRom)
+		}
+		if got := strings.Join(res.Replaced, ","); got != wantReplaced {
+			t.Errorf("syncing %v: replaced = %q, want %q", names, got, wantReplaced)
+		}
+		if got := strings.Join(res.Kept, ","); got != wantKept {
+			t.Errorf("syncing %v: kept = %q, want %q", names, got, wantKept)
+		}
+	}
+	sync(nil, usa, "", "", usa)
+	sync(nil, europe, "rom.bin", "", europe)
+	sync(nil, usa, "rom.bin", "", usa)
+	sync(nil, usa, "", "rom.bin", japan) // a different game
+	sync(map[string]string{japan: "Game"}, japan, "rom.bin", "", japan)
+	sync(map[string]string{japan: "Game"}, usa, "rom.bin", "", usa)
+
+	// A loose file the user selected is not a leftover, even if identical.
+	if err := os.WriteFile(filepath.Join(src, "rom.bin"), []byte(usa), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sync(nil, usa, "", "rom.bin", europe, "rom.bin")
 }
