@@ -540,7 +540,9 @@ type syncReq struct {
 //
 // Each intended file's Dir must be one of the mapping's configured
 // source folders — this both fixes the copy origin and guards against a
-// client asking the server to copy from an arbitrary directory.
+// client asking the server to copy from an arbitrary directory. Each Name
+// must be a plain file name, and anything to be copied must be listed in
+// its Dir; both are checked before anything is changed.
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	m, ok := s.store.Get(id)
@@ -569,6 +571,10 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		allowed[filepath.Clean(mustAbs(sp))] = struct{}{}
 	}
 	for i := range req.Intended {
+		if err := fsutil.EnsureFileName(req.Intended[i].Name); err != nil {
+			writeError(w, http.StatusBadRequest, "intended file: "+err.Error())
+			return
+		}
 		abs, err := fsutil.EnsureUnderRoot(req.Intended[i].Dir, s.cfg.Sources)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "intended file source must be under a configured --source root")
@@ -582,18 +588,31 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var srcFiles []string
+	available := make(map[fsutil.SourceFile]struct{})
 	for _, sp := range m.SourcePaths {
 		files, err := fsutil.ListFiles(sp)
 		if err != nil {
 			continue
 		}
 		srcFiles = append(srcFiles, files...)
+		dir := filepath.Clean(mustAbs(sp))
+		for _, f := range files {
+			available[fsutil.SourceFile{Name: f, Dir: dir}] = struct{}{}
+		}
 	}
 
 	plan, err := fsutil.ComputeSync(req.Intended, srcFiles, m.DestPath, m.AllowedExtensions)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	for _, f := range plan.ToCopy {
+		if _, ok := available[f]; !ok {
+			writeError(w, http.StatusConflict, fmt.Sprintf(
+				"%q was not found in its source folder, so nothing was synced; deselect it or reload the page, then try again", f.Name))
+			return
+		}
 	}
 
 	m.ManualGroups = req.ManualGroups

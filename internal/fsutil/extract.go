@@ -67,11 +67,15 @@ func ExtractZip(srcZip, destDir string) ([]string, error) {
 			continue
 		}
 		// Use the inner path's basename only — flatten subdirectories.
-		// path.Base handles forward slashes (zip's standard separator)
-		// and neutralizes any traversal attempt like "../escape.bin".
+		// path.Base handles forward slashes (zip's standard separator),
+		// which reduces "../escape.bin" to "escape.bin". EnsureFileName
+		// refuses what is left, such as "..\\escape.bin" on Windows.
 		inner := path.Base(zf.Name)
 		if inner == "" || inner == "." || inner == "/" {
 			continue
+		}
+		if err := EnsureFileName(inner); err != nil {
+			return nil, fmt.Errorf("zip entry %q: %w", zf.Name, err)
 		}
 		if existing, ok := planned[inner]; ok {
 			return nil, fmt.Errorf("zip contains multiple entries that would flatten to %q (e.g. %q and %q)", inner, existing, zf.Name)

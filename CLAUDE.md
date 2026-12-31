@@ -84,7 +84,7 @@ Frontend tests use Vitest + jsdom + `@solidjs/testing-library`.
 
 ## Conventions worth knowing
 
-- **Containment-checked paths everywhere.** Anything that arrives from an HTTP request and gets turned into a filesystem path passes through `fsutil.EnsureUnderRoot` against either `cfg.Sources` or `cfg.Dests`. Adding a new endpoint that takes a path? Run it through `EnsureUnderRoot`.
+- **Containment-checked paths everywhere.** Anything that arrives from an HTTP request and gets turned into a filesystem path passes through `fsutil.EnsureUnderRoot` against either `cfg.Sources` or `cfg.Dests`. Adding a new endpoint that takes a path? Run it through `EnsureUnderRoot`. Filenames from a request or an archive go through `fsutil.EnsureFileName` before being joined to a directory; checking the directory alone lets a name like `../x` escape. Sync also refuses to copy anything its source folder doesn't list.
 - **`go:embed all:web/dist`** — production builds need `web/dist/` populated before `go build`. CI and `bundle.sh` enforce this; if you `go build` directly without a prior `npm run build`, the SPA will be empty.
 - **Atomic writes**: both the mappings JSON store and the sync copy use temp file + `os.Rename` to avoid partial writes mid-failure.
 - **Releases**: pushing a `v*` tag triggers `.github/workflows/release.yml`, which builds a multi-arch image to `ghcr.io/<owner>/<repo>` and attaches per-OS/per-arch binaries to the GitHub release.

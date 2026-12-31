@@ -176,8 +176,21 @@ func ExtAllowed(name string, allowed []string) bool {
 // any subdirectory structure flattened) instead of copied verbatim —
 // see ExtractZip. Non-zip entries are always copied as-is.
 //
+// Every name in the plan must be a plain file name (see EnsureFileName);
+// otherwise nothing is copied or deleted.
+//
 // destDir is created if it does not exist.
 func ExecuteSync(destDir string, plan SyncPlan, extractArchives bool) error {
+	for _, f := range plan.ToCopy {
+		if err := EnsureFileName(f.Name); err != nil {
+			return err
+		}
+	}
+	for _, name := range plan.ToDelete {
+		if err := EnsureFileName(name); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return fmt.Errorf("create dest dir: %w", err)
 	}

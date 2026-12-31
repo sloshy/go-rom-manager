@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 )
@@ -212,5 +213,23 @@ func TestExecuteSync_NoExtractWhenFlagOff(t *testing.T) {
 	entries, _ := ListFiles(dst)
 	if len(entries) != 1 || entries[0] != "Game.zip" {
 		t.Errorf("dest=%v, want [Game.zip] (zip not extracted)", entries)
+	}
+}
+
+func TestExtractZip_BackslashEntryStaysInDest(t *testing.T) {
+	root := t.TempDir()
+	zipPath := filepath.Join(root, "Sample Title.zip")
+	// makeZip's zip.Writer stores the name as given.
+	makeZip(t, zipPath, map[string]string{`..\..\escape.bin`: "X"})
+	dst := filepath.Join(root, "a", "dest")
+
+	_, err := ExtractZip(zipPath, dst)
+	if runtime.GOOS == "windows" && err == nil {
+		t.Error("expected an error for a backslash path on Windows")
+	}
+	for _, dir := range []string{root, filepath.Join(root, "a")} {
+		if _, err := os.Stat(filepath.Join(dir, "escape.bin")); err == nil {
+			t.Errorf("entry escaped into %s", dir)
+		}
 	}
 }

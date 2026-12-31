@@ -11,9 +11,9 @@ import (
 )
 
 // EnsureUnderRoot returns the absolute, cleaned path if it is contained
-// within one of the given roots. It returns an error otherwise. Both the
-// candidate and the roots are absolutized and symlink-evaluated by the
-// caller before reaching here.
+// within one of the given roots. It returns an error otherwise. The check
+// is on the path text only: symlinks are not resolved, so a link inside a
+// root may lead outside it.
 func EnsureUnderRoot(candidate string, roots []string) (string, error) {
 	abs, err := filepath.Abs(candidate)
 	if err != nil {
@@ -31,4 +31,16 @@ func EnsureUnderRoot(candidate string, roots []string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("path %q is not within any configured root", candidate)
+}
+
+// EnsureFileName returns an error unless name is a single path component,
+// so that joining it to a directory names something directly inside that
+// directory. EnsureUnderRoot covers directories; use this for filenames
+// that come from a request or an archive. The rules are the host's: on
+// Windows, backslashes, colons and device names are refused as well.
+func EnsureFileName(name string) error {
+	if name == "." || !filepath.IsLocal(name) || filepath.Base(name) != name {
+		return fmt.Errorf("%q is not a plain file name", name)
+	}
+	return nil
 }

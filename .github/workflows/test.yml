@@ -64,3 +64,20 @@ jobs:
           name: rom-manager-linux-amd64
           path: rom-manager
           retention-days: 14
+
+  # Path rules differ on Windows (backslashes, drive letters, device
+  # names), so the filename checks need to run there too.
+  test-windows:
+    name: Filesystem tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache: true
+
+      - name: Filesystem tests
+        run: go test ./internal/fsutil
