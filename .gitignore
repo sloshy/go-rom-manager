@@ -10,3 +10,7 @@ web/dist/
 # test dirs
 test-source/
 test-dest/
+
+# Claude Code: personal settings and temporary worktrees (shared .claude files are fine to commit)
+.claude/settings.local.json
+.claude/worktrees/
