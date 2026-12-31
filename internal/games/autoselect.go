@@ -3,9 +3,13 @@ package games
 import (
 	"regexp"
 	"strconv"
+	"strings"
 )
 
-var revRegexp = regexp.MustCompile(`(?i)^Rev\s*(\d+)$`)
+// revRegexp matches numbered ("Rev 2") and single-letter ("Rev B") revisions.
+// Some platforms' sets use letters instead of numbers. A letter needs a space
+// before it so that a word like "Revs" isn't read as a revision.
+var revRegexp = regexp.MustCompile(`^(?i:Rev)(?:\s*(\d+)|\s+([A-Za-z]))$`)
 
 // DefaultPreferences is the priority order used when no per-mapping or
 // global override is configured: prefer USA, then World, then fall back
@@ -35,7 +39,7 @@ func AutoSelect(files []string) string {
 //  2. Walk preferences in order; the first tag that matches at least one
 //     candidate wins. Empty preference strings are skipped.
 //  3. Among ties (or when no preference matches), pick the highest revision
-//     (Rev N).
+//     (Rev N, or lettered Rev A < Rev B).
 //
 // AutoSelectWith returns "" if files is empty.
 func AutoSelectWith(files []string, preferences, lowPriorityTags []string) string {
@@ -114,13 +118,18 @@ func pickHighestRev(in []Parsed) string {
 	return best.Filename
 }
 
-// revOf returns the highest "Rev N" number found in the parsed tags, or
-// 0 if none is present (treating the absence of a Rev tag as Rev 0).
+// revOf returns the highest revision found in the parsed tags, or 0 if none
+// is present (treating the absence of a Rev tag as Rev 0). Letters count from
+// A = 1, so every lettered revision outranks the untagged original.
 func revOf(p Parsed) int {
 	highest := 0
 	for _, t := range p.Tags {
 		m := revRegexp.FindStringSubmatch(t)
 		if m == nil {
+			continue
+		}
+		if m[2] != "" {
+			highest = max(highest, int(strings.ToUpper(m[2])[0]-'A')+1)
 			continue
 		}
 		n, err := strconv.Atoi(m[1])

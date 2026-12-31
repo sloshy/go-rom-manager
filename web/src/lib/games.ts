@@ -154,14 +154,15 @@ export function groupFiles(
   return out
 }
 
-const REV_RE = /^Rev\s*(\d+)$/i
+/** Numbered ("Rev 2") or single-letter ("Rev B") revisions; letters need a space and count from A = 1. */
+const REV_RE = /^Rev(?:\s*(\d+)|\s+([A-Z]))$/i
 
 function revOf(p: Parsed): number {
   let highest = 0
   for (const t of p.tags) {
     const m = REV_RE.exec(t)
     if (m) {
-      const n = Number(m[1])
+      const n = m[2] ? m[2].toUpperCase().charCodeAt(0) - 64 : Number(m[1])
       if (n > highest) highest = n
     }
   }

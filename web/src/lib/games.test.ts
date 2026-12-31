@@ -70,6 +70,23 @@ describe('autoSelect', () => {
     )
   })
 
+  it('ranks lettered revisions above the untagged original', () => {
+    const files = [
+      'Example Game 5 (Japan, USA) (En).zip',
+      'Example Game 5 (USA, Europe) (Rev A).zip',
+      'Example Game 5 (USA, Europe) (rev b).zip',
+      'Example Game 5 (USA, Europe).zip',
+      'Example Game 5 (World) (Rev C).zip',
+    ]
+    expect(autoSelect(files)).toBe('Example Game 5 (USA, Europe) (rev b).zip')
+    expect(autoSelect(files.slice(0, 2))).toBe('Example Game 5 (USA, Europe) (Rev A).zip')
+    // Not revisions: a word starting with "Rev", or a letter that case-folds to ASCII.
+    for (const tag of ['Revs', 'Rev \u212a']) {
+      const plain = 'Example Game 6 (USA).zip'
+      expect(autoSelect([plain, `Example Game 6 (USA) (${tag}).zip`])).toBe(plain)
+    }
+  })
+
   it('picks highest revision within priority', () => {
     expect(
       autoSelect([

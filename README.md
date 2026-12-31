@@ -109,7 +109,7 @@ picking a file, the editor auto-selects the best variant:
    is `Demo, Proto, Sample`.
 2. Walk the **preference list** top to bottom; the first tag that
    matches at least one variant wins. The default list is `USA, World`.
-3. Among ties, prefer the highest `Rev N`. So for example two files `Example (Rev 1).zip` and `Example (Rev 2.zip)`, it will pick the latter.
+3. Among ties, prefer the highest `Rev N`. So for example two files `Example (Rev 1).zip` and `Example (Rev 2).zip`, it will pick the latter. Lettered revisions work the same way (`Rev B` beats `Rev A`, which beats no revision).
 
 So with the defaults, `My Game (Sample)` is selected only when there's no
 plain `My Game` to choose instead.

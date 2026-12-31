@@ -35,6 +35,30 @@ func TestAutoSelect_HighestRevWithinPriority(t *testing.T) {
 	}
 }
 
+func TestAutoSelect_LetteredRevisions(t *testing.T) {
+	files := []string{
+		"Example Game 5 (Japan, USA) (En).zip",
+		"Example Game 5 (USA, Europe) (Rev A).zip",
+		"Example Game 5 (USA, Europe) (rev b).zip",
+		"Example Game 5 (USA, Europe).zip",
+		"Example Game 5 (World) (Rev C).zip",
+	}
+	if got := AutoSelect(files); got != "Example Game 5 (USA, Europe) (rev b).zip" {
+		t.Errorf("AutoSelect = %q, want highest lettered Rev within USA", got)
+	}
+	if got := AutoSelect(files[:2]); got != "Example Game 5 (USA, Europe) (Rev A).zip" {
+		t.Errorf("AutoSelect = %q, want Rev A over the untagged original", got)
+	}
+	// A word that merely starts with "Rev", or a non-ASCII letter that case-folds
+	// to an ASCII one (Kelvin sign), is not a revision.
+	for _, tag := range []string{"Revs", "Rev \u212a"} {
+		files := []string{"Example Game 6 (USA).zip", "Example Game 6 (USA) (" + tag + ").zip"}
+		if got := AutoSelect(files); got != files[0] {
+			t.Errorf("AutoSelect with tag %q = %q, want the untagged file", tag, got)
+		}
+	}
+}
+
 func TestAutoSelect_ExcludesDemoAndProtoWhenAlternativesExist(t *testing.T) {
 	files := []string{
 		"Example Game 4 (USA) (Demo).zip",
