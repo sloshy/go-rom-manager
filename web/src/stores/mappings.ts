@@ -1,7 +1,7 @@
 import { createSignal } from 'solid-js'
-import { api, type Mapping } from '../api/client'
+import { api, type ListedMapping } from '../api/client'
 
-const [mappings, setMappings] = createSignal<Mapping[] | null>(null)
+const [mappings, setMappings] = createSignal<ListedMapping[] | null>(null)
 
 export const mappingsState = {
   list: mappings,

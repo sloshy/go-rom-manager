@@ -18,7 +18,7 @@ import (
 // same read-only queries in internal/library.
 
 func (s *Server) handleLibrarySummary(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"mappings": library.Summaries(s.store.All())})
+	writeJSON(w, http.StatusOK, map[string]any{"mappings": library.Summaries(s.mappings())})
 }
 
 func (s *Server) handleLibraryGames(w http.ResponseWriter, r *http.Request) {
@@ -28,7 +28,7 @@ func (s *Server) handleLibraryGames(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	page, err := library.Games(s.store.All(), library.Query{
+	page, err := library.Games(s.mappings(), library.Query{
 		Mapping: q.Get("mapping"),
 		Search:  q.Get("search"),
 		Tag:     q.Get("tag"),
@@ -46,7 +46,7 @@ func (s *Server) handleLibraryUntracked(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	page, err := library.Untracked(s.store.All(), q.Get("mapping"), limit, offset)
+	page, err := library.Untracked(s.mappings(), q.Get("mapping"), limit, offset)
 	writeLibrary(w, page, err)
 }
 
@@ -77,7 +77,8 @@ one or more source folders into one destination folder. Files are grouped into g
 each game has variants told apart by filename tags such as region or revision, e.g. (USA) (Rev 1).
 Start with list_mappings. Results are read from disk on each call. Check "warnings" before drawing
 conclusions: a missing, unreadable or empty folder (often an unmounted drive) is reported there, and
-until it is fixed files can wrongly look unsynced or untracked. Matching is by filename only; file
+until it is fixed files can wrongly look unsynced or untracked. A mapping whose folders are outside
+the server's allowed folders is reported there too, and its files are not listed. Matching is by filename only; file
 contents are never checked. These tools cannot change
 selections or run a sync; the user does that in the web UI.`
 
@@ -137,7 +138,7 @@ func (s *Server) mcpHandler() http.Handler {
 		Description: "List every mapping with its folders and counts of source games, synced games, destination files and untracked files. Synced games include partly synced ones.",
 		Annotations: readOnly,
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, listMappingsOut, error) {
-		return nil, listMappingsOut{Mappings: library.Summaries(s.store.All())}, nil
+		return nil, listMappingsOut{Mappings: library.Summaries(s.mappings())}, nil
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -150,7 +151,7 @@ func (s *Server) mcpHandler() http.Handler {
 		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in listGamesIn) (*mcp.CallToolResult, library.GamesPage, error) {
 		in.Limit = mcpLimit(in.Limit)
-		page, err := library.Games(s.store.All(), library.Query(in))
+		page, err := library.Games(s.mappings(), library.Query(in))
 		return nil, page, err
 	})
 
@@ -160,7 +161,7 @@ func (s *Server) mcpHandler() http.Handler {
 			"This does not mean they are safe to delete: they may be the only copy, and a source may be offline (see warnings).",
 		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in listUntrackedIn) (*mcp.CallToolResult, library.UntrackedPage, error) {
-		page, err := library.Untracked(s.store.All(), in.Mapping, mcpLimit(in.Limit), in.Offset)
+		page, err := library.Untracked(s.mappings(), in.Mapping, mcpLimit(in.Limit), in.Offset)
 		return nil, page, err
 	})
 

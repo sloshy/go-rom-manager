@@ -6,6 +6,7 @@ package fsutil
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -26,7 +27,11 @@ func EnsureUnderRoot(candidate string, roots []string) (string, error) {
 			continue
 		}
 		rootAbs = filepath.Clean(rootAbs)
-		if abs == rootAbs || strings.HasPrefix(abs, rootAbs+string(filepath.Separator)) {
+		prefix := rootAbs
+		if !os.IsPathSeparator(prefix[len(prefix)-1]) { // a drive or filesystem root already ends in one
+			prefix += string(filepath.Separator)
+		}
+		if abs == rootAbs || strings.HasPrefix(abs, prefix) {
 			return abs, nil
 		}
 	}

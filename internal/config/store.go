@@ -55,6 +55,10 @@ import (
 // trace back to the source zip on the next sync; inner files whose
 // names don't share a variant key with any source file show as orange
 // "no source" extras and must be managed manually.
+//
+// Blocked says why the mapping's folders are off limits under the current
+// --source and --dest options, or is empty if they aren't. The server
+// works it out per request; it is never stored.
 type Mapping struct {
 	ID                string            `json:"id"`
 	Name              string            `json:"name"`
@@ -67,6 +71,7 @@ type Mapping struct {
 	LowPriorityTags   *[]string         `json:"lowPriorityTags,omitempty"`
 	AllowedExtensions []string          `json:"allowedExtensions"`
 	ExtractArchives   bool              `json:"extractArchives"`
+	Blocked           string            `json:"-"`
 }
 
 // Store persists the list of mappings and the global preferences list to

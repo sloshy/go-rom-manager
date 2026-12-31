@@ -47,6 +47,9 @@ type pendingRead struct {
 func (l *lister) listAll(mappings []config.Mapping) map[string]listing {
 	reads := map[string]*pendingRead{}
 	for _, m := range mappings {
+		if m.Blocked != "" {
+			continue
+		}
 		for _, dir := range append([]string{m.DestPath}, m.SourcePaths...) {
 			if reads[dir] == nil {
 				reads[dir] = l.start(dir)

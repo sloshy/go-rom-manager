@@ -64,7 +64,12 @@ func (s *Server) handleGetLicenses(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleListMappings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"mappings": s.store.All()})
+	mappings := s.mappings()
+	out := make([]listedMapping, len(mappings))
+	for i, m := range mappings {
+		out[i] = listedMapping{Mapping: m, Blocked: m.Blocked}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mappings": out})
 }
 
 type createMappingReq struct {
@@ -119,6 +124,9 @@ type sourceView struct {
 	Groups []games.Group `json:"groups"`
 }
 
+// handleGetMapping returns a mapping with its folders' contents. For a
+// blocked mapping the lists are empty and "blocked" says why, so that the
+// settings page can still load it and offer new folders.
 func (s *Server) handleGetMapping(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	m, ok := s.store.Get(id)
@@ -127,12 +135,21 @@ func (s *Server) handleGetMapping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	blocked := s.blockedReason(m)
+	list := func(dir string) []string {
+		if blocked != "" {
+			return []string{}
+		}
+		files, err := fsutil.ListFiles(dir)
+		if err != nil {
+			return []string{}
+		}
+		return files
+	}
+
 	sources := make([]sourceView, 0, len(m.SourcePaths))
 	for _, sp := range m.SourcePaths {
-		files, err := fsutil.ListFiles(sp)
-		if err != nil {
-			files = []string{}
-		}
+		files := list(sp)
 		sources = append(sources, sourceView{
 			Path:   sp,
 			Files:  files,
@@ -140,15 +157,11 @@ func (s *Server) handleGetMapping(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	destFiles, err := fsutil.ListFiles(m.DestPath)
-	if err != nil {
-		destFiles = []string{}
-	}
-
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mapping":                  m,
+		"blocked":                  blocked,
 		"sources":                  sources,
-		"destFiles":                destFiles,
+		"destFiles":                list(m.DestPath),
 		"effectivePreferences":     s.effectivePreferences(m),
 		"effectiveLowPriorityTags": s.effectiveLowPriorityTags(m),
 	})
@@ -548,6 +561,11 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.store.Get(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "mapping not found")
+		return
+	}
+
+	if reason := s.blockedReason(m); reason != "" {
+		writeError(w, http.StatusForbidden, reason)
 		return
 	}
 

@@ -116,7 +116,12 @@ function deriveInitialSelected(
 }
 
 async function load(id: string) {
-  setState({ loading: true, error: null })
+  setState({
+    loading: true,
+    error: null,
+    // Don't leave another mapping on screen if this one fails to load.
+    detail: state.detail?.mapping.id === id ? state.detail : null,
+  })
   try {
     const detail = await api.getMapping(id)
     const ordered = orderSources(detail.sources, detail.mapping.primarySource)

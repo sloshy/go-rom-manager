@@ -190,6 +190,15 @@ The same queries are available to AI agents as MCP tools at `/mcp`
 claude mcp add --transport http rom-manager http://your-server:8080/mcp
 ```
 
+### Mappings outside the allowed folders
+
+The server only touches folders inside its `--source` and `--dest`
+options. If you restart it with different ones, any mapping that uses a
+folder outside them is blocked: it stays in the list, marked with the
+reason, but can't be viewed or synced. No files are changed. To use it
+again, add the folder back to the options or choose new folders in the
+mapping's settings.
+
 ### Security and reverse proxies
 
 The server has no authentication, and other API routes can edit mappings

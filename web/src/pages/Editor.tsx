@@ -5,7 +5,7 @@ import { MappingEditor } from '../components/MappingEditor'
 export const Editor: Component = () => {
   const params = useParams<{ id: string }>()
   return (
-    <Show when={params.id} fallback={<div class="text-danger">Missing mapping id.</div>}>
+    <Show when={params.id} keyed fallback={<div class="text-danger">Missing mapping id.</div>}>
       <MappingEditor id={params.id!} />
     </Show>
   )

@@ -331,9 +331,14 @@ type scanResult struct {
 
 // scan takes a mapping's folder listings and matches source files to
 // destination files. Unreadable and empty folders become warnings: an
-// unmounted drive usually looks like an empty folder.
+// unmounted drive usually looks like an empty folder. A blocked mapping
+// yields only a warning.
 func scan(m config.Mapping, listings map[string]listing) scanResult {
 	res := scanResult{warnings: []string{}}
+	if m.Blocked != "" {
+		res.warnings = append(res.warnings, "not read: "+m.Blocked)
+		return res
+	}
 
 	dest := res.files("destination", m.DestPath, listings)
 	res.destCount = len(dest)

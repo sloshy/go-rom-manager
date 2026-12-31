@@ -489,6 +489,9 @@ func TestEnsureUnderRoot(t *testing.T) {
 	if _, err := EnsureUnderRoot(sub, []string{root}); err != nil {
 		t.Errorf("legitimate sub rejected: %v", err)
 	}
+	if _, err := EnsureUnderRoot(sub, []string{filepath.VolumeName(sub) + string(filepath.Separator)}); err != nil {
+		t.Errorf("sub rejected under the filesystem root: %v", err)
+	}
 	outside := t.TempDir()
 	if _, err := EnsureUnderRoot(outside, []string{root}); err == nil {
 		t.Errorf("outside path was accepted")

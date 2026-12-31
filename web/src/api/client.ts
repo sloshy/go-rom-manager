@@ -54,6 +54,11 @@ export interface Mapping {
   extractArchives: boolean
 }
 
+/** A mapping as listed; `blocked` says why its folders are off limits, if they are. */
+export interface ListedMapping extends Mapping {
+  blocked?: string
+}
+
 /** One configured source folder's contents, as returned with a mapping. */
 export interface SourceView {
   path: string
@@ -63,6 +68,8 @@ export interface SourceView {
 
 export interface MappingDetail {
   mapping: Mapping
+  /** Why the mapping's folders are off limits (the file lists are then empty), or ''. */
+  blocked: string
   /** Per-source contents, in configured order. */
   sources: SourceView[]
   destFiles: string[]
@@ -159,7 +166,7 @@ export const api = {
     return jsonFetch<BrowsePayload>(`/api/browse?${params.toString()}`)
   },
 
-  listMappings: () => jsonFetch<{ mappings: Mapping[] }>('/api/mappings'),
+  listMappings: () => jsonFetch<{ mappings: ListedMapping[] }>('/api/mappings'),
 
   createMapping: (body: { name: string; sourcePath: string; destPath: string }) =>
     jsonFetch<Mapping>('/api/mappings', { method: 'POST', body: JSON.stringify(body) }),

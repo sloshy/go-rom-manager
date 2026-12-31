@@ -4,6 +4,7 @@ import { api, type AppConfigPayload } from '../api/client'
 import { PreferenceEditor } from '../components/PreferenceEditor'
 import { FolderBrowser } from '../components/FolderBrowser'
 import { TagInput } from '../components/TagInput'
+import { splitPath } from '../lib/paths'
 
 // Treat the allowed-extensions list as a set for dirty detection: the
 // server normalizes to a canonical lowercase form and the matching rule
@@ -28,21 +29,25 @@ const normalizeExtension = (raw: string): string => {
   return t ? '.' + t : ''
 }
 
-function splitPath(fullPath: string, roots: string[]): { root: string; sub: string } {
-  for (const root of roots) {
-    if (fullPath === root) return { root, sub: '' }
-    if (fullPath.startsWith(root + '/')) return { root, sub: fullPath.slice(root.length + 1) }
-  }
-  return { root: roots[0] ?? '', sub: '' }
+// Keyed so that moving straight to another mapping starts afresh, rather
+// than leaving the first one's values in a form that saves to the second.
+export const MappingSettings: Component = () => {
+  const params = useParams<{ id: string }>()
+  return (
+    <Show when={params.id} keyed>
+      <MappingSettingsForm />
+    </Show>
+  )
 }
 
-export const MappingSettings: Component = () => {
+const MappingSettingsForm: Component = () => {
   const params = useParams<{ id: string }>()
 
   // Shared
   const [loading, setLoading] = createSignal(true)
   const [loadError, setLoadError] = createSignal<string | null>(null)
   const [mappingName, setMappingName] = createSignal<string>('')
+  const [blocked, setBlocked] = createSignal('')
 
   // Edit mapping details
   const [config, setConfig] = createSignal<AppConfigPayload | null>(null)
@@ -52,6 +57,8 @@ export const MappingSettings: Component = () => {
   const [editDestPath, setEditDestPath] = createSignal('')
   const [editAllowedExts, setEditAllowedExts] = createSignal<string[]>([])
   const [editExtractArchives, setEditExtractArchives] = createSignal(false)
+  // Set once the user asks to replace a destination the server doesn't allow.
+  const [choosingDest, setChoosingDest] = createSignal(false)
   // The source folder currently highlighted in the add-source browser.
   const [candidateSource, setCandidateSource] = createSignal('')
   const [origName, setOrigName] = createSignal('')
@@ -122,6 +129,7 @@ export const MappingSettings: Component = () => {
       ])
 
       setMappingName(detail.mapping.name)
+      setBlocked(detail.blocked)
       setGlobalPrefs(settings.preferences)
       const stored = detail.mapping.preferences ?? null
       setOverride(stored)
@@ -172,6 +180,7 @@ export const MappingSettings: Component = () => {
         extractArchives: editExtractArchives(),
       })
       setMappingName(updated.name)
+      setBlocked('') // the server only accepts folders it allows
       setOrigName(updated.name)
       setOrigSourcePaths(updated.sourcePaths)
       setOrigPrimary(updated.primarySource)
@@ -280,6 +289,12 @@ export const MappingSettings: Component = () => {
       <Show when={loadError()}>
         <div class="text-danger">! {loadError()}</div>
       </Show>
+      <Show when={blocked()}>
+        <div class="text-danger" style={{ 'margin-bottom': '8px' }}>
+          ! Blocked: {blocked()}. To use this mapping again, replace any folder below that isn't
+          allowed, then save.
+        </div>
+      </Show>
 
       <div class="tui-panel" style={{ 'margin-bottom': '16px' }}>
         <div class="tui-titlebar">
@@ -374,12 +389,27 @@ export const MappingSettings: Component = () => {
                     </div>
                     <div>
                       <h3>DESTINATION FOLDER</h3>
-                      <FolderBrowser
-                        roots={cfg().dests}
-                        initialRoot={dstInit.root}
-                        initialSub={dstInit.sub}
-                        onSelect={setEditDestPath}
-                      />
+                      {/* The browser selects a folder as soon as it appears, so
+                          it must not appear uninvited for a folder it can't show. */}
+                      <Show
+                        when={dstInit || choosingDest()}
+                        fallback={
+                          <button
+                            type="button"
+                            class="tui-button"
+                            onClick={() => setChoosingDest(true)}
+                          >
+                            CHOOSE A NEW DESTINATION
+                          </button>
+                        }
+                      >
+                        <FolderBrowser
+                          roots={cfg().dests}
+                          initialRoot={dstInit?.root}
+                          initialSub={dstInit?.sub}
+                          onSelect={setEditDestPath}
+                        />
+                      </Show>
                       <div class="text-dim" style={{ 'margin-top': '4px' }}>
                         Selected: <span class="text-amber">{editDestPath() || '(none)'}</span>
                       </div>

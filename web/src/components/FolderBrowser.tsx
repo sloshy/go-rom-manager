@@ -8,6 +8,7 @@ import {
   createSignal,
 } from 'solid-js'
 import { api, type BrowseEntry } from '../api/client'
+import { joinPath } from '../lib/paths'
 
 export interface FolderBrowserProps {
   /** Allowed root paths (one of the configured --source / --dest dirs). */
@@ -39,8 +40,7 @@ export const FolderBrowser: Component<FolderBrowserProps> = (props) => {
   const currentPath = createMemo(() => {
     const r = activeRoot()
     if (!r) return ''
-    const s = sub()
-    return s ? `${r}/${s}` : r
+    return joinPath(r, sub())
   })
 
   // Propagate the current selection to the parent on mount and whenever it

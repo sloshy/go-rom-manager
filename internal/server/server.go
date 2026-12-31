@@ -4,6 +4,7 @@ package server
 
 import (
 	"io/fs"
+	"log"
 	"net/http"
 	"path"
 	"strings"
@@ -19,9 +20,16 @@ type Server struct {
 }
 
 // New returns a Server backed by the given runtime config, mappings
-// store, and static-asset filesystem (typically rooted at web/dist).
+// store, and static-asset filesystem (typically rooted at web/dist). It
+// logs any stored mapping the config no longer allows.
 func New(cfg *config.AppConfig, store *config.Store, distFS fs.FS) *Server {
-	return &Server{cfg: cfg, store: store, dist: distFS}
+	s := &Server{cfg: cfg, store: store, dist: distFS}
+	for _, m := range s.mappings() {
+		if m.Blocked != "" {
+			log.Printf("mapping %q is blocked: %s", m.Name, m.Blocked)
+		}
+	}
+	return s
 }
 
 // Handler builds the http.Handler that mounts /api/* on the JSON

@@ -43,4 +43,16 @@ describe('MappingList', () => {
     fireEvent.click(getByText('DEL'))
     expect(fn).toHaveBeenCalledWith('abc')
   })
+
+  it('says why a mapping is blocked, and only then', () => {
+    const { getAllByText } = render(() => (
+      <MappingList
+        mappings={[exampleMapping, { ...exampleMapping, id: 'b', blocked: 'folder is off limits' }]}
+        onOpen={() => {}}
+      />
+    ))
+    expect(getAllByText(/Blocked/).map((e) => e.textContent)).toEqual([
+      '! Blocked: folder is off limits',
+    ])
+  })
 })

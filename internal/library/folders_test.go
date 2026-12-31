@@ -58,3 +58,25 @@ func TestHungFolderDoesNotBlockOtherMappings(t *testing.T) {
 		}
 	})
 }
+
+func TestBlockedMappingFoldersAreNotRead(t *testing.T) {
+	original := folders
+	t.Cleanup(func() { folders = original })
+	var reads atomic.Int32
+	folders = &lister{timeout: original.timeout, read: func(string) ([]string, error) {
+		reads.Add(1)
+		return nil, nil
+	}}
+	mappings := []config.Mapping{{ID: "x", Name: "X", SourcePaths: []string{"/s"}, DestPath: "/d", Blocked: "off limits"}}
+
+	Summaries(mappings)
+	if _, err := Games(mappings, Query{Status: StatusAll}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Untracked(mappings, "", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if n := reads.Load(); n != 0 {
+		t.Errorf("read %d folders of a blocked mapping", n)
+	}
+}

@@ -1,8 +1,8 @@
 import { Component, For, Show } from 'solid-js'
-import type { Mapping } from '../api/client'
+import type { ListedMapping } from '../api/client'
 
 export interface MappingListProps {
-  mappings: Mapping[]
+  mappings: ListedMapping[]
   onOpen: (id: string) => void
   onDelete?: (id: string) => void
 }
@@ -34,6 +34,9 @@ export const MappingList: Component<MappingListProps> = (props) => (
                       : `${m.sourcePaths.length} sources`}{' '}
                     → {m.destPath}
                   </div>
+                  <Show when={m.blocked}>
+                    <div class="text-danger">! Blocked: {m.blocked}</div>
+                  </Show>
                 </div>
                 <div class="row">
                   <button class="tui-button" onClick={() => props.onOpen(m.id)}>

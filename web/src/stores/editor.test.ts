@@ -65,6 +65,7 @@ beforeEach(() => {
             allowedExtensions: nextLoad.allowedExtensions ?? [],
             extractArchives: false,
           },
+          blocked: '',
           sources: sourceLayout.map((s) => ({
             path: s.path,
             files: s.files,
